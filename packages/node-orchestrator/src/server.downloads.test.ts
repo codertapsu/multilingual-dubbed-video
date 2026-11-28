@@ -294,6 +294,29 @@ describe('downloads, presets and batch dubs', () => {
     expect(foreign.statusCode).toBe(403);
   });
 
+  it('pauses everything with Pause all, the user\'s own pause that an update never resumes, and goes on with Resume all', async () => {
+    const prefs = async () => ((await app.inject({ method: 'GET', url: '/preferences' })).json() as { concurrency?: Record<string, unknown> }).concurrency;
+    const paused = await app.inject({ method: 'POST', url: '/queue/pause-all', payload: {} });
+    expect(paused.json()).toEqual({ ok: true, requeued: [], running: 0, queued: 0 });
+    expect(await prefs()).toEqual({ mode: 'auto', paused: true });
+    expect(((await app.inject({ method: 'GET', url: '/queue' })).json() as { paused: boolean }).paused).toBe(true);
+
+    // Paused for an update meanwhile, then Pause all: the pause is the user's, kept after the update.
+    await app.inject({ method: 'POST', url: '/queue/pause-for-update', payload: {} });
+    await app.inject({ method: 'POST', url: '/queue/pause-all', payload: {} });
+    expect(await prefs()).toEqual({ mode: 'auto', paused: true });
+    expect((await app.inject({ method: 'POST', url: '/queue/resume-after-update', payload: {} })).json()).toEqual({ ok: true, resumed: false });
+    expect(await prefs()).toEqual({ mode: 'auto', paused: true });
+
+    const resumed = await app.inject({ method: 'POST', url: '/queue/resume-all', payload: {} });
+    expect(resumed.json()).toEqual({ ok: true, running: 0, queued: 0 });
+    expect(await prefs()).toEqual({ mode: 'auto', paused: false });
+    // Another web page can do neither.
+    for (const url of ['/queue/pause-all', '/queue/resume-all']) {
+      expect((await app.inject({ method: 'POST', url, payload: {}, headers: { origin: 'https://example.com' } })).statusCode).toBe(403);
+    }
+  });
+
   it('keeps the lead voices apart from the other preferences, one gender at a time, and never makes them a project default (2026-11-27)', async () => {
     await app.inject({ method: 'PUT', url: '/preferences', payload: { downloads: { whileDubbing: 'one-task' } } });
     await app.inject({ method: 'PUT', url: '/preferences', payload: { leadVoices: { male: ['vp_e1c1aa0000000001', 'vp_d54fadbeedb4b84f'], female: ['vp_1545a09ba583ad6a'] } } });

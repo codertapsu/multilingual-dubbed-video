@@ -14,13 +14,13 @@ import { Router, RouterLink } from '@angular/router';
 import { ClaudeIntegrationService } from '../../core/claude/claude-integration.service';
 import { CLAUDE_TIP_DISMISSED_KEY, shouldShowClaudeTip } from '../../core/claude/claude-view';
 import { IpcService } from '../../core/ipc/ipc.service';
-import { ProjectStore } from '../../core/state/project.store';
+import { ProjectStore, toAppError } from '../../core/state/project.store';
 import { ErrorBannerComponent } from '../../shared/error-banner/error-banner.component';
 import {
   StatusBadgeComponent,
   type BadgeStatus,
 } from '../../shared/status-badge/status-badge.component';
-import type { Project } from '../../core/models';
+import type { AppError, Project } from '../../core/models';
 import type { QueueState } from '../../core/models/setup';
 import { TranslatePipe, TranslateService } from '../../core/i18n';
 import { ConfirmService } from '../../shared/confirm-dialog/confirm.service';
@@ -181,6 +181,42 @@ export class HomeComponent implements OnInit, OnDestroy {
   /** Live scheduler state — drives the "Now dubbing" / "Up next" summary. */
   protected readonly queue = signal<QueueState | null>(null);
   private queueTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Pause all / Resume all under way, and why the last one failed. */
+  protected readonly queueAction = signal<'pause' | 'resume' | null>(null);
+  protected readonly queueError = signal<AppError | null>(null);
+
+  /**
+   * Pause all: the queue stops, and every running dub goes back to its front,
+   * keeping its work, in one step (POST /queue/pause-all). Then an app update
+   * can install, and Resume all goes on with all of it in order. Pausing the
+   * running dubs one by one let the queue start the next each time, and to
+   * update 0.22.2 all 33 waiting parts had to be taken out of the queue, each
+   * then paused on its own (2026-11-28).
+   */
+  protected async pauseAll(): Promise<void> {
+    await this.queueStep('pause', () => this.ipc.pauseAllDubbing());
+  }
+
+  /** Resume all: the paused queue goes on, the dubs Pause all stopped first. */
+  protected async resumeAll(): Promise<void> {
+    await this.queueStep('resume', () => this.ipc.resumeAllDubbing());
+  }
+
+  private async queueStep(action: 'pause' | 'resume', step: () => Promise<unknown>): Promise<void> {
+    if (this.queueAction()) return;
+    this.queueAction.set(action);
+    this.queueError.set(null);
+    try {
+      await step();
+    } catch (err) {
+      this.queueError.set(toAppError(err));
+    } finally {
+      this.queueAction.set(null);
+      await this.refreshQueue();
+      void this.loadList();
+    }
+  }
 
   /**
    * The list could not be read. An empty list then said "No projects yet",

@@ -1704,7 +1704,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
         ...current,
         concurrency: pauseQueueForUpdate(current.concurrency, version ? { version } : {}),
       });
-      const requeued = await orchestrator.requeueRunningForUpdate();
+      const requeued = await orchestrator.requeueRunning();
       const queue = await orchestrator.queueState();
       return { ok: true, requeued, running: queue.running.length, queued: queue.entries.length };
     } catch (err) {
@@ -1716,6 +1716,43 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
     if (foreignOrigin(req)) return refuseForeign(reply);
     try {
       return { ok: true, resumed: await resumeQueueAfterUpdate() };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  // ---- Pause all / Resume all (Home's queue card, the MCP pause_all_dubbing) --
+  // Everything stops in one step: the queue, and every running dub, which goes
+  // back to its head (Orchestrator.requeueRunning), so nothing is held "on its
+  // own" and Resume all goes on with all of it, in order. A paused queue does
+  // not block an app update (the shell's busy_reason_from_queue), so a plain
+  // Install goes through after it. Pausing running dubs one by one let the
+  // queue start the next each time, and to update 0.22.2 the user took all
+  // 33 waiting parts out of the queue, each then paused on its own
+  // (2026-11-28). The user's own pause: nothing resumes it but Resume all
+  // (or Settings), not even an update.
+  app.post('/queue/pause-all', async (req, reply) => {
+    if (foreignOrigin(req)) return refuseForeign(reply);
+    try {
+      const current = await setupStore.getPreferences();
+      // The queue first: a running dub paused while it still went on started the next.
+      await setupStore.savePreferences({ ...current, concurrency: mergeConcurrency(current.concurrency, { paused: true }) });
+      const requeued = await orchestrator.requeueRunning();
+      const queue = await orchestrator.queueState();
+      return { ok: true, requeued, running: queue.running.length, queued: queue.entries.length };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.post('/queue/resume-all', async (req, reply) => {
+    if (foreignOrigin(req)) return refuseForeign(reply);
+    try {
+      const current = await setupStore.getPreferences();
+      await setupStore.savePreferences({ ...current, concurrency: mergeConcurrency(current.concurrency, { paused: false }) });
+      await orchestrator.pumpQueue();
+      const queue = await orchestrator.queueState();
+      return { ok: true, running: queue.running.length, queued: queue.entries.length };
     } catch (err) {
       return sendError(reply, err);
     }

@@ -177,6 +177,8 @@ describe('VideoDubber MCP server', () => {
         'detect_watermark',
         // Warnings set aside once checked (0.19.0).
         'dismiss_warnings',
+        // Everything paused in one step, and on again (0.23.1).
+        'pause_all_dubbing', 'resume_all_dubbing',
       ].sort(),
     );
     for (const t of tools) {
@@ -656,6 +658,26 @@ describe('VideoDubber MCP server', () => {
     // It read "stt, 22%, about 8 min left" for the hour speaker detection took.
     expect(r.text).toContain('- proj_1 "Tập 7", stt (57%: Detecting speakers 3/20), 26%, about 40 min left (uses the GPU lane)');
     expect(r.text).toMatch(/^- proj_2 "Tập 8", render, 90%$/m);
+  });
+
+  it('pause_all_dubbing pauses everything in one step, and resume_all_dubbing goes on with all of it', async () => {
+    const calls: string[] = [];
+    fake.routes.set('POST /queue/pause-all', () => {
+      calls.push('pause-all');
+      return { ok: true, requeued: ['proj_1', 'proj_2'], running: 0, queued: 31 };
+    });
+    fake.routes.set('POST /queue/resume-all', () => {
+      calls.push('resume-all');
+      return { ok: true, running: 2, queued: 29 };
+    });
+    await connect();
+    const paused = await call('pause_all_dubbing');
+    expect(paused.isError).toBe(false);
+    expect(paused.text).toContain('2 running dub(s) went back to its front (proj_1, proj_2)');
+    expect(paused.text).toContain('31 dub(s) wait in the queue; 0 still running');
+    expect(paused.text).toContain('An app update can install now.');
+    expect((await call('resume_all_dubbing')).text).toBe('The queue goes on: 2 dub(s) running, 29 waiting. get_queue says what each does.');
+    expect(calls).toEqual(['pause-all', 'resume-all']);
   });
 
   it('get_queue says which dub has the GPU and which waits its turn, when dubs take turns on it', async () => {

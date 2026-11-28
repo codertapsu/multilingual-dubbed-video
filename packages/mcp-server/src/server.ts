@@ -1998,6 +1998,42 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
   );
 
   server.registerTool(
+    'pause_all_dubbing',
+    {
+      title: 'Pause all dubbing',
+      description:
+        'Pause everything in one step: the queue stops starting dubs, and every running dub pauses and goes back to the front of the queue, in the order they started, keeping all its work. Nothing is held "paused on its own", so resume_all_dubbing goes on with all of it in order. Use it before the user updates or restarts the app: a paused queue lets an update install. Never pause dubs one at a time for that (each pause let the queue start the next), and never take parts out of the queue (each is then paused on its own and must be started again). The pause stays until resume_all_dubbing or the user resumes the queue in Settings, an update included.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    guarded(async (_args, ctx) => {
+      const res = await api.post<{ requeued: string[]; running: number; queued: number }>('/queue/pause-all', {}, { signal: ctx.mcpReq.signal });
+      return text(
+        [
+          `Paused everything: the queue starts nothing now${res.requeued.length > 0 ? `, and ${res.requeued.length} running dub(s) went back to its front (${res.requeued.join(', ')}), their work kept` : ''}.`,
+          `${res.queued} dub(s) wait in the queue; ${res.running} still running${res.running > 0 ? ' (they could not go back into the queue: pause_dubbing them, start_dubbing continues them later)' : ''}.`,
+          'resume_all_dubbing goes on with all of it in order. An app update can install now.',
+        ].join('\n'),
+      );
+    }),
+  );
+
+  server.registerTool(
+    'resume_all_dubbing',
+    {
+      title: 'Resume all dubbing',
+      description:
+        'Let the paused queue go on: the dubs waiting in it start in order, the ones pause_all_dubbing paused first. Dubs paused on their own (pause_dubbing on one dub, or taken out of the queue) are not in the queue: start_dubbing continues each of them.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    guarded(async (_args, ctx) => {
+      const res = await api.post<{ running: number; queued: number }>('/queue/resume-all', {}, { signal: ctx.mcpReq.signal });
+      return text(`The queue goes on: ${res.running} dub(s) running, ${res.queued} waiting. get_queue says what each does.`);
+    }),
+  );
+
+  server.registerTool(
     'cancel_dubbing',
     {
       title: 'Stop a dub',

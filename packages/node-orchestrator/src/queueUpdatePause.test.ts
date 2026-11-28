@@ -1,5 +1,5 @@
 /**
- * "Pause the dubs and install" (Orchestrator.requeueRunningForUpdate): with
+ * "Pause the dubs and install" (Orchestrator.requeueRunning): with
  * the queue paused, every running dub is paused and put back at the head of
  * the queue in the order the dubs started, so nothing starts during the
  * install and they go on once the app is back. On 2026-11-27, pausing the
@@ -76,7 +76,7 @@ describe('pausing every dub for an app update', () => {
 
     // The server pauses the queue first, then this.
     concurrency.paused = true;
-    expect(await s.requeueRunningForUpdate()).toEqual([first.id, second.id]);
+    expect(await s.requeueRunning()).toEqual([first.id, second.id]);
 
     const q = await s.queueState();
     expect(q.running).toEqual([]);

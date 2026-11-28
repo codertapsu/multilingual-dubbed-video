@@ -106,9 +106,23 @@
         @if (q.paused) {
           <p class="hint">
             {{ (q.pausedForUpdate ? 'home.queue-paused-update' : 'home.queue-paused') | translate }}
-            <a routerLink="/settings/performance" fragment="opt-pause-queue">{{ 'home.queue-resume' | translate }}</a>
           </p>
         }
+        <!-- Everything at once: pausing dubs one by one let the queue start the next. -->
+        <div class="row queue-actions">
+          @if (q.paused) {
+            <button type="button" class="btn btn-sm btn-primary" (click)="resumeAll()" [disabled]="queueAction() !== null">
+              {{ (queueAction() === 'resume' ? 'home.resuming-all' : 'home.resume-all') | translate }}
+            </button>
+            <span class="hint">{{ 'home.resume-all-hint' | translate }}</span>
+          } @else {
+            <button type="button" class="btn btn-sm" (click)="pauseAll()" [disabled]="queueAction() !== null">
+              {{ (queueAction() === 'pause' ? 'home.pausing-all' : 'home.pause-all') | translate }}
+            </button>
+            <span class="hint">{{ 'home.pause-all-hint' | translate }}</span>
+          }
+        </div>
+        <vd-error-banner [error]="queueError()" (dismiss)="queueError.set(null)" />
       </div>
     }
   }

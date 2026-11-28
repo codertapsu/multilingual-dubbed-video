@@ -744,17 +744,19 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   }
 
   /**
-   * An app update is about to install (POST /queue/pause-for-update, once the
-   * queue itself is paused): pause every running dub and put it back at the
-   * head of the queue, in the order the dubs started. The paused queue keeps
-   * them there until the app is back, and then they go on by themselves.
-   * One step for the whole queue: the updater refused while anything ran,
-   * and pausing dubs one at a time let the next queued part start each time,
-   * until all 29 parts of a series stood "paused on their own" (2026-11-27).
-   * Not the user's pause: no part is held out of its series. A dub that
-   * cannot go back into the queue (deleted meanwhile) stays paused.
+   * Everything stops (Pause all, POST /queue/pause-all; or an app update about
+   * to install, POST /queue/pause-for-update), once the queue itself is
+   * paused: pause every running dub and put it back at the head of the queue,
+   * in the order the dubs started. The paused queue keeps them there, and
+   * when it goes on again (Resume all, or the app back after the update) they
+   * go first. One step for the whole queue: pausing dubs one at a time let
+   * the next queued part start each time, until all 29 parts of a series
+   * stood "paused on their own" (2026-11-27); taking 33 parts out of the
+   * queue to update left each of them so (2026-11-28). Not the user's pause
+   * of one dub: no part is held out of its series. A dub that cannot go back
+   * into the queue (deleted meanwhile) stays paused.
    */
-  async requeueRunningForUpdate(): Promise<string[]> {
+  async requeueRunning(): Promise<string[]> {
     return this.whileQueueHeld(async () => {
       const ids = [...this.running.keys()].sort((a, b) => (this.runOrder.get(a) ?? 0) - (this.runOrder.get(b) ?? 0));
       for (const id of ids) await this.pauseJob(id);

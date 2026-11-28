@@ -225,6 +225,16 @@ not have to wait for it:
 A paused dub frees its place in the queue for other dubs. Continuing it may
 make it wait for a free slot again ([RUN_QUEUE.md](RUN_QUEUE.md)).
 
+**Pause all** (on Home, under *Now dubbing*) stops everything at once:
+- The queue stops starting dubs.
+- Every running dub pauses and waits at the front of the queue, in the order
+  it started. Nothing it did is lost.
+- **Resume all** goes on with all of it in that order.
+
+Use it before an update or a restart. Pausing the running dubs one by one does
+not work for that: each pause lets the queue start the next. Taking dubs out of
+the queue leaves each one paused on its own, to be continued one by one.
+
 <a id="sharing-the-graphics-card"></a>
 
 ### Several dubs and one graphics card
@@ -1018,6 +1028,9 @@ install**:
   themselves.
 - If the update does not install after all, they go on right away.
 - A queue you had paused yourself stays paused.
+
+Or press **Pause all** on Home first: with everything paused, **Install now**
+goes through. The dubs then wait until you press **Resume all**.
 
 Updates from versions before 0.23.0 do not have this button yet. For those,
 close VideoDubber (its dubs pause and the queue is kept), run the new installer

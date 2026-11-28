@@ -9,7 +9,7 @@
  * on: 29 parts of a series stood "paused on their own" (each pause counted as
  * the user's), and nothing went on after the update. Now one step pauses the
  * queue and puts every running dub back at its head (Orchestrator
- * .requeueRunningForUpdate), and these two rules say what happens to the
+ * .requeueRunning), and these two rules say what happens to the
  * pause itself.
  */
 import type { ConcurrencyPreferences } from '@videodubber/shared';

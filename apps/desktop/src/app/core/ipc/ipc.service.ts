@@ -255,6 +255,19 @@ export class IpcService {
     return this.http('POST', '/queue/pause-for-update', version ? { version } : {});
   }
 
+  /**
+   * POST /queue/pause-all — Pause all: the queue stops, and every running dub
+   * goes back to its front, in one step. A paused queue lets an update install.
+   */
+  pauseAllDubbing(): Promise<{ ok: boolean; requeued: string[]; running: number; queued: number }> {
+    return this.http('POST', '/queue/pause-all', {});
+  }
+
+  /** POST /queue/resume-all — Resume all: the paused queue goes on, in order. */
+  resumeAllDubbing(): Promise<{ ok: boolean; running: number; queued: number }> {
+    return this.http('POST', '/queue/resume-all', {});
+  }
+
   /** POST /queue/resume-after-update — the update did not install after all: the queue goes on now. */
   resumeQueueAfterUpdate(): Promise<{ ok: boolean; resumed: boolean }> {
     return this.http('POST', '/queue/resume-after-update', {});

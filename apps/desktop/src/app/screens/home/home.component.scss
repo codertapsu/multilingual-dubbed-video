@@ -17,6 +17,14 @@
   color: var(--vd-primary);
 }
 
+/* Pause all / Resume all, with what it does beside it. */
+.queue-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vd-sp-2);
+  margin-top: var(--vd-sp-1);
+}
+
 /* Search, what to show and in what order, above the list. */
 .list-toolbar {
   display: flex;

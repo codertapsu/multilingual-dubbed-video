@@ -244,6 +244,15 @@ ones, and what changed:
 - **An app update over a busy queue** pauses the queue and every running dub in
   one step: the dubs go back to the head of the queue and go on once the app is
   back (`docs/AUTOUPDATE.md`, "With dubs running or waiting").
+- **Pause all / Resume all** (Home's queue card, `POST /queue/pause-all` and
+  `/queue/resume-all`, MCP `pause_all_dubbing` / `resume_all_dubbing`) do the
+  same by hand. Pause all pauses the queue's preference (clearing any update
+  marker, since this pause is the user's) and puts every running dub back at
+  the head of the queue (`Orchestrator.requeueRunning`). Nothing resumes it but
+  Resume all or Settings, an update included. Before it, pausing running dubs
+  one by one let the queue start the next. To update 0.22.2 the user took all
+  33 waiting parts out of the queue, and each was then paused on its own
+  (2026-11-28).
 - Taking turns on the card is not yet measured on the RTX 3050 / i5-13400F
   PC. Still to measure: speaker detection chunk times beside a second dub's
   GPU work, the model loads it saves or adds, and RAM with two heavy dubs

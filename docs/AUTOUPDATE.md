@@ -113,7 +113,7 @@ The busy message offers **Pause the dubs and install**
    `pausedForUpdate { at, version, queueWasPaused }`. Every running dub is then
    paused (not as the user's pause, so no series part is held out of its
    series) and put back at the head of the queue, in the order the dubs started
-   (`Orchestrator.requeueRunningForUpdate`).
+   (`Orchestrator.requeueRunning`).
 2. The install runs, reusing the installer already downloaded.
 3. Once the app is back, the orchestrator's start lets the queue go on
    (`resumeQueueAfterUpdate`, after `reconcileQueue`). It is paused again only
@@ -125,6 +125,11 @@ The user setting `paused` themselves clears the marker, so nothing resumes
 behind their back. Before this, the only way through was to pause dubs one at a
 time. The queue then started the next part each time, and on 2026-11-27 all 29
 parts of a series ended up "paused on their own".
+
+**Pause all** on Home (`POST /queue/pause-all`, since 0.23.1) gets the same
+state by hand: the queue is paused and every running dub is put back at its
+head. A plain **Install now** then goes through. The pause is the user's, so
+nothing resumes it after the update: they press **Resume all**.
 
 ---
 

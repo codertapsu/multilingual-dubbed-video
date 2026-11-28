@@ -339,7 +339,9 @@ waits in a queue that is not paused (`busy_reason_from_queue`). "Pause the dubs 
 (`POST /queue/pause-for-update`) pauses the queue first, then puts every running dub back at its
 head in one step. The queue goes on by itself once the app is back (`pausedForUpdate`). On
 2026-11-27, pausing dubs one at a time let the queue start the next each time, until all 29 parts
-of a series stood "paused on their own".
+of a series stood "paused on their own". "Pause all" on Home (`POST /queue/pause-all`, MCP
+`pause_all_dubbing`) does the same by hand, as the user's own pause: only "Resume all" ends it.
+Never stop a whole queue by pausing or dequeuing dubs one by one.
 
 **Tauri matches command arguments by name.** A Rust parameter `options` never receives the
 webview's `{ request }`: unknown keys are dropped and an `Option` arrives `None`, silently. That

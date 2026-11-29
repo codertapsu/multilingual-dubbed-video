@@ -28,7 +28,9 @@
 # Env knobs
 # ---------
 #   TARGET_TRIPLE   Override the auto-detected Rust host triple.
-#   NODE_BIN        Path to the node binary to base the SEA on (default: `node`).
+#   NODE_BIN        Path to the node binary to base the SEA on (default: the
+#                   pinned Node from fetch-node.sh; an explicit one must be
+#                   the same version).
 #
 set -euo pipefail
 
@@ -48,11 +50,24 @@ TRIPLE="$(resolve_triple)"
 EXE_SUFFIX=""
 case "${TRIPLE}" in *windows*) EXE_SUFFIX=".exe" ;; esac
 
-NODE_BIN="${NODE_BIN:-$(command -v node)}"
-if [[ -z "${NODE_BIN}" ]]; then echo "ERROR: node not found." >&2; exit 1; fi
+# The PINNED Node (pinned-downloads.json, fetch-node.sh), never whatever is on
+# PATH: this binary is the backend's runtime. PATH gave Windows builds 24.15.0,
+# whose libuv killed the backend now and then with a silent 0xC0000409 on a TCP
+# connect (2026-11-28/29), and under nvm it is whichever node is selected. An
+# explicit NODE_BIN must be that same version.
+PINNED_NODE="$(node -e 'console.log(require(process.argv[1]).node.version)' "${SCRIPT_DIR}/pinned-downloads.json")"
+if [[ -z "${NODE_BIN:-}" ]]; then
+  NODE_BIN="$(TARGET_TRIPLE="${TRIPLE}" bash "${SCRIPT_DIR}/fetch-node.sh")"
+fi
+if [[ -z "${NODE_BIN}" ]]; then echo "ERROR: fetch-node.sh returned no node path." >&2; exit 1; fi
+if [[ "$("${NODE_BIN}" --version)" != "v${PINNED_NODE}" ]]; then
+  echo "ERROR: NODE_BIN ${NODE_BIN} is $("${NODE_BIN}" --version); the orchestrator is built on the" >&2
+  echo "       pinned v${PINNED_NODE} (scripts/package/pinned-downloads.json). Unset NODE_BIN to use it." >&2
+  exit 1
+fi
 
 echo "==> Building orchestrator sidecar (Node SEA)"
-echo "    node:    ${NODE_BIN} ($(${NODE_BIN} --version))"
+echo "    node:    ${NODE_BIN} ($("${NODE_BIN}" --version))"
 echo "    triple:  ${TRIPLE}"
 # Start from an EMPTY scratch dir. Without this, a failed esbuild leaves the
 # PREVIOUS build's orchestrator.cjs in place and step 3 happily turns that stale

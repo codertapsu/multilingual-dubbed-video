@@ -221,7 +221,8 @@ if [[ "${ASSERT_BUNDLE:-1}" == "1" ]]; then
         miss=1
       fi
     else
-      _node="${NODE_BIN:-$(command -v node || true)}"
+      # The node it was built on: the pinned one (fetch-node.sh, cached), not PATH's.
+      _node="${NODE_BIN:-$(TARGET_TRIPLE="${TRIPLE}" bash "${SCRIPT_DIR}/fetch-node.sh" || true)}"
       if [[ -n "${_node}" ]] && [[ -f "${_node}" ]] \
          && [[ "$(wc -c < "${_orch}" | tr -d ' ')" -le "$(wc -c < "${_node}" | tr -d ' ')" ]]; then
         echo "::error:: ${_orch} is no larger than the node binary — the SEA blob was not injected"

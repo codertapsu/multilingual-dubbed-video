@@ -224,7 +224,8 @@ if ($env:ASSERT_BUNDLE -ne '0') {
     if (-not (Test-Path $orch)) {
       $missing += 'orchestrator sidecar'; Write-Host "::error:: missing orchestrator sidecar ($orch)"
     } else {
-      $nodeExe = if ($env:NODE_BIN) { $env:NODE_BIN } else { (Get-Command node -ErrorAction SilentlyContinue).Source }
+      # The node it was built on: the pinned one (fetch-node.ps1, cached), not PATH's.
+      $nodeExe = if ($env:NODE_BIN) { $env:NODE_BIN } else { & (Join-Path $ScriptDir "fetch-node.ps1") -TargetTriple $Triple }
       if ($nodeExe -and (Get-Item $orch).Length -le (Get-Item $nodeExe).Length) {
         $missing += 'orchestrator SEA blob'
         Write-Host "::error:: $orch is no larger than node.exe - the SEA blob was not injected (it would start a Node REPL, not the orchestrator)"

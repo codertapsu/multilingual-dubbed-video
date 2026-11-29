@@ -48,7 +48,9 @@ export type {
   CreateProjectInput,
   PublishedRecord,
   ReviseProjectInput,
+  OutputLoudness,
 } from './models/domain.js';
+export { OUTPUT_LOUDNESS_LUFS, outputLoudnessLufs } from './models/domain.js';
 
 // ---- Editor timeline -------------------------------------------------------
 export type {

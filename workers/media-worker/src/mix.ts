@@ -4,13 +4,28 @@
  * Behaviors (driven by ProjectSettings):
  *   - includeBackground=false  -> output is essentially just the TTS timeline,
  *     loudness-normalized. The original audio is dropped.
- *   - includeBackground=true, duck=true -> the original is side-chain ducked by
- *     the TTS signal (sidechaincompress), then mixed under the (gained) TTS.
+ *   - includeBackground=true, duck=true -> the original goes down by
+ *     `duckDepthDb` over the windows where the dub's voice plays
+ *     (`voiceWindows`), eased in and out, on top of the fixed duckingLevelDb.
+ *     Without windows (older callers), a sidechain compressor keyed by the
+ *     voice does it, as it used to.
  *   - includeBackground=true, duck=false -> original is attenuated by a fixed
  *     volume (duckingLevelDb) and mixed under the (gained) TTS.
  *
- * Final loudness pass: `loudnorm` (EBU R128) gives consistent output level;
- * if a future caller wants a lighter pass they can switch to dynaudnorm.
+ * The voice comes first. End users could not hear dubbed lines (2026-11-29),
+ * and the measurements (a 30-min part, 3 series) said why: the original went
+ * down under a line by an amount that depended on how loud the line was, so a
+ * quiet line over a loud scene stood only 1-4 LU above the original's own
+ * dialogue, and pauses inside a line let it straight back. So:
+ *   1. the voice is leveled first (`voiceLevelingDb`, from its measured
+ *      loudness, to VOICE_REFERENCE_LUFS) and evened out by a gentle
+ *      compressor, whatever the engine or the voice;
+ *   2. the original goes down by a fixed depth over every line's window: the
+ *      quietest line then stands 13 LU and more above it, the median 18-25;
+ *   3. the program is raised to its loudness target (DEFAULT_TARGET_LUFS,
+ *      -14: YouTube's reference) and its peaks held by a limiter. The mix used
+ *      to end at -16 LUFS whatever the voice gain: ttsGainDb +8 only moved the
+ *      voice against the original, never the video's loudness.
  *
  * The filtergraph builder is pure and unit-tested. Output is 48k stereo WAV.
  */
@@ -68,7 +83,68 @@ export interface DuckAndMixInput {
   keepOriginal?: readonly { startMs: number; endMs: number }[];
   /** The separated vocal stem of the original (input 2), restored inside `keepOriginal`. */
   originalVocals?: string;
+  /**
+   * Where the dub's voice plays (ms): each line's window, padded and merged
+   * when lines are close (the orchestrator's pipeline/voiceWindows.ts). With
+   * `duck`, the original goes down by `duckDepthDb` over each one, eased in
+   * before and out after (DUCK_RAMP_SEC), whatever the line's own level.
+   * Absent: a sidechain compressor keyed by the voice ducks, as it used to.
+   */
+  voiceWindows?: readonly { startMs: number; endMs: number }[];
+  /** How far the original goes down over the voice windows (negative dB): DEFAULT_DUCK_DEPTH_DB. */
+  duckDepthDb?: number;
+  /** The program's integrated loudness (LUFS): DEFAULT_TARGET_LUFS. */
+  targetLufs?: number;
+  /**
+   * The level change that brings the voice to VOICE_REFERENCE_LUFS before
+   * `ttsGainDb` (dB). duckAndMix measures it from the timeline; callers leave
+   * it unset. Absent: the voice is not leveled (nor compressed).
+   */
+  voiceLevelingDb?: number;
 }
+
+/**
+ * The program's loudness (LUFS, integrated): YouTube's reference, which
+ * TikTok and Facebook sit around too. A louder video is turned down there, a
+ * quieter one plays quieter: the mix ended at -16 and end users said the
+ * voices were too quiet (2026-11-29).
+ */
+export const DEFAULT_TARGET_LUFS = -14;
+
+/**
+ * Where the limiter holds the program's peaks (dBFS, sample peak): the true
+ * peak of the AAC lands about half a dB above, under -1 dBTP.
+ */
+export const PEAK_CEILING_DB = -1.5;
+
+/**
+ * The voice's level before it meets the original (LUFS, integrated): the
+ * balance against the bed with ttsGainDb 0. Every voice engine and voice
+ * gets here first, so the voice stands as far above the original whichever
+ * spoke it.
+ */
+export const VOICE_REFERENCE_LUFS = -18;
+
+/** The most the leveling moves the voice either way (dB): a nearly silent timeline's measure is not followed further. */
+export const MAX_VOICE_LEVELING_DB = 18;
+
+/**
+ * How far the original goes down over the voice windows (dB), on top of
+ * duckingLevelDb. Measured on three series: the quietest line then stands
+ * 13-18 LU above the original under it, against 1-4 LU with the old
+ * voice-keyed compressor at the default voice gain.
+ */
+export const DEFAULT_DUCK_DEPTH_DB = -20;
+
+/** The original eases down before a voice window, and back up after it, over this long (s). */
+export const DUCK_RAMP_SEC = 0.15;
+
+/**
+ * The voice's compressor after leveling: evens its syllables out by a few
+ * dB, so quiet words are not lost and the program reaches its loudness with
+ * little limiting.
+ */
+export const VOICE_COMPRESSOR = 'acompressor=threshold=0.1:ratio=3:attack=5:release=150:makeup=1';
 
 /**
  * How long the original takes to rise to full level before a song window and
@@ -131,8 +207,8 @@ function bedVolume(db: number, songs: readonly { startMs: number; endMs: number 
  */
 export const ROOM_TONE_AMPLITUDE = 0.0018;
 
-/** Target loudness for the final mix (streaming-friendly, dialogue-anchored). */
-const LOUDNORM_TARGET = { I: -16, TP: -1.5, LRA: 11 } as const;
+/** The single-pass fallback's peak and range (its integrated target is the mix's). */
+const LOUDNORM_TARGET = { TP: -1.5, LRA: 11 } as const;
 
 /** Measured loudness from a first `loudnorm` analysis pass (print_format=json). */
 export interface LoudnormMeasurements {
@@ -143,21 +219,38 @@ export interface LoudnormMeasurements {
   target_offset: string;
 }
 
-/** The single-pass loudnorm filter fragment (dynamic mode). */
-export function loudnormFilter(): string {
-  return `loudnorm=I=${LOUDNORM_TARGET.I}:TP=${LOUDNORM_TARGET.TP}:LRA=${LOUDNORM_TARGET.LRA}`;
+/**
+ * The single-pass loudnorm filter fragment (dynamic mode): the measure pass's
+ * meter, and the fallback when its measurements are unusable (silence).
+ */
+export function loudnormFilter(targetLufs: number = DEFAULT_TARGET_LUFS): string {
+  return `loudnorm=I=${targetLufs}:TP=${LOUDNORM_TARGET.TP}:LRA=${LOUDNORM_TARGET.LRA}`;
 }
 
 /**
- * The second-pass loudnorm filter fragment, seeded with measured values for a
- * linear (transparent) normalization. Pure (testable).
+ * The second pass: the measured program raised (or lowered) to its target in
+ * one linear step, its peaks then held by a lookahead limiter, its delay
+ * compensated (latency) so the sound stays on the picture. loudnorm's own
+ * linear mode gives up and turns into its dynamic mode as soon as the gain
+ * would push a peak past its ceiling, which a dialogue-led program at -14
+ * does. Pure.
  */
-export function loudnormApplyFilter(m: LoudnormMeasurements): string {
-  return (
-    `loudnorm=I=${LOUDNORM_TARGET.I}:TP=${LOUDNORM_TARGET.TP}:LRA=${LOUDNORM_TARGET.LRA}` +
-    `:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}` +
-    `:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true:print_format=summary`
-  );
+export function loudnessApplyFilter(measuredLufs: number, targetLufs: number = DEFAULT_TARGET_LUFS): string {
+  const gain = Math.max(-30, Math.min(30, targetLufs - measuredLufs));
+  const ceiling = Math.round(10 ** (PEAK_CEILING_DB / 20) * 1e6) / 1e6;
+  return `volume=${gain.toFixed(2)}dB,alimiter=limit=${ceiling}:attack=5:release=50:level=0:latency=1`;
+}
+
+/** Round to two decimals, for a level in a filter argument. */
+const db2 = (db: number): number => Math.round(db * 100) / 100;
+
+/**
+ * The original lowered by `depthDb` over the voice windows, eased in before
+ * and out after each one: a frame-wise volume of 1 - (1 - lin) × gate. Pure.
+ */
+export function duckByWindows(depthDb: number, windows: readonly { startMs: number; endMs: number }[]): string {
+  const lin = 10 ** (Math.min(0, depthDb) / 20);
+  return `volume='1-${Math.round((1 - lin) * 1e6) / 1e6}*${songGateExpr(windows, DUCK_RAMP_SEC)}':eval=frame`;
 }
 
 /**
@@ -229,13 +322,19 @@ export function buildMixFilterComplex(opts: DuckAndMixInput, loudnorm?: string):
   const ttsGain = dbToVolumeArg(opts.ttsGainDb);
   const songs = songWindowsOf(opts);
 
-  // TTS bus is always prepared (it's the voice we want to hear).
-  const ttsChain = `[1:a]${normalizeChain()},volume=${ttsGain}[tts]`;
+  // TTS bus is always prepared (it's the voice we want to hear): leveled to
+  // its reference and evened out first, when duckAndMix measured it, then
+  // the user's own voice gain.
+  const leveling =
+    opts.voiceLevelingDb !== undefined && Number.isFinite(opts.voiceLevelingDb)
+      ? `volume=${dbToVolumeArg(db2(opts.voiceLevelingDb))},${VOICE_COMPRESSOR},`
+      : '';
+  const ttsChain = `[1:a]${normalizeChain()},${leveling}volume=${ttsGain}[tts]`;
 
   // The final loudness stage. Defaults to single-pass dynamic loudnorm; the
-  // two-pass path passes a measured-values fragment for transparent linear
-  // normalization (see duckAndMix).
-  const loudness = loudnorm ?? loudnormFilter();
+  // two-pass path passes the measured program's gain and limiter (see
+  // duckAndMix).
+  const loudness = loudnorm ?? loudnormFilter(opts.targetLufs);
 
   // --- No background: output is just the (gained) TTS, normalized — with an
   // optional room-tone bed so gaps between lines never fall to digital black.
@@ -273,6 +372,22 @@ export function buildMixFilterComplex(opts: DuckAndMixInput, loudnorm?: string):
     vocals.length > 0
       ? `[${tts}][${bg}][voc]amix=inputs=3:normalize=0:dropout_transition=0[mixed]`
       : `[${tts}][${bg}]amix=inputs=2:normalize=0:dropout_transition=0[mixed]`;
+
+  if (opts.duck && opts.voiceWindows !== undefined) {
+    // The original goes down over the voice's own windows by a set depth,
+    // whatever the line's level: a quiet line over a loud scene is heard too.
+    // In a song's window no dub plays, and the bed is at full level there.
+    const windows = opts.voiceWindows.filter((w) => w.endMs > w.startMs);
+    const duckFilter = windows.length > 0 ? `,${duckByWindows(opts.duckDepthDb ?? DEFAULT_DUCK_DEPTH_DB, windows)}` : '';
+    return [
+      origChain,
+      ttsChain,
+      ...vocals,
+      `[orig]${bedVolume(Math.min(0, opts.duckingLevelDb), songs)}${duckFilter}[bg]`,
+      mixOf('tts', 'bg'),
+      `[mixed]${loudness}[out]`,
+    ].join(';');
+  }
 
   if (opts.duck) {
     // Dynamic ducking: the TTS signal drives a compressor on the original.
@@ -381,14 +496,23 @@ export async function duckAndMix(
   }
   assertOutputWritable(input.output);
 
+  // The voice first: measured on its own (one decode of the timeline), then
+  // leveled to its reference in the mix. A timeline that cannot be measured
+  // (silent) is mixed as it is.
+  const leveled: DuckAndMixInput = {
+    ...input,
+    ...(input.voiceLevelingDb === undefined ? levelingOf(await measureLufs(input.ttsTimeline, runOpts)) : {}),
+  };
+
   if (input.twoPassLoudnorm) {
     // Pass 1: measure the mixed program loudness.
-    const measureRes = await runMixFfmpeg(buildMixMeasureArgs(input), input.output, runOpts);
+    const measureRes = await runMixFfmpeg(buildMixMeasureArgs(leveled), input.output, runOpts);
     const measured = parseLoudnormJson(measureRes.stderr);
     if (measured && loudnormMeasurementsUsable(measured)) {
-      // Pass 2: apply with measured values (linear/transparent).
+      // Pass 2: the measured program to its target in one step, peaks limited.
+      const apply = loudnessApplyFilter(Number.parseFloat(measured.input_i), leveled.targetLufs);
       await writeAtomically(input.output, (partial) =>
-        runMixFfmpeg(buildMixArgs({ ...input, output: partial }, loudnormApplyFilter(measured)), input.output, runOpts),
+        runMixFfmpeg(buildMixArgs({ ...leveled, output: partial }, apply), input.output, runOpts),
       );
       return { output: input.output, durationMs: await probeDurationMs(input.output) };
     }
@@ -398,9 +522,38 @@ export async function duckAndMix(
   }
 
   await writeAtomically(input.output, (partial) =>
-    runMixFfmpeg(buildMixArgs({ ...input, output: partial }), input.output, runOpts),
+    runMixFfmpeg(buildMixArgs({ ...leveled, output: partial }), input.output, runOpts),
   );
   return { output: input.output, durationMs: await probeDurationMs(input.output) };
+}
+
+/** The integrated loudness (LUFS) ffmpeg's ebur128 meter reports for a file, or undefined (silence, an error). */
+export async function measureLufs(file: string, runOpts: RunOptions = {}): Promise<number | undefined> {
+  try {
+    const res = await runFfmpeg(
+      ['-nostats', '-hide_banner', '-i', file, '-af', 'ebur128=framelog=quiet', '-f', 'null', process.platform === 'win32' ? 'NUL' : '/dev/null'],
+      runOpts,
+    );
+    return parseIntegratedLufs(res.stderr);
+  } catch (err) {
+    // A pause is a stop: never mix on unmeasured.
+    if (runOpts.signal?.aborted) throw err;
+    return undefined;
+  }
+}
+
+/** The summary's integrated loudness in ebur128's report, when it measured any. Pure. */
+export function parseIntegratedLufs(stderr: string): number | undefined {
+  const found = [...stderr.matchAll(/^\s*I:\s+(-?[\d.]+|-inf)\s+LUFS/gm)].at(-1)?.[1];
+  const value = found === undefined ? Number.NaN : Number.parseFloat(found);
+  return Number.isFinite(value) && value > -70 ? value : undefined;
+}
+
+/** The voice's leveling for its measured loudness: to the reference, never further than MAX_VOICE_LEVELING_DB. Pure. */
+export function levelingOf(measuredLufs: number | undefined): { voiceLevelingDb?: number } {
+  if (measuredLufs === undefined) return {};
+  const db = Math.max(-MAX_VOICE_LEVELING_DB, Math.min(MAX_VOICE_LEVELING_DB, VOICE_REFERENCE_LUFS - measuredLufs));
+  return { voiceLevelingDb: db2(db) };
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMixFilterComplex,
   buildMixMeasureArgs,
-  loudnormApplyFilter,
+  loudnessApplyFilter,
   loudnormFilter,
   parseLoudnormJson,
   type DuckAndMixInput,
@@ -28,18 +28,12 @@ describe('two-pass loudnorm', () => {
     expect(g).not.toContain('measured_I');
   });
 
-  it('apply filter seeds measured values for linear normalization', () => {
-    const measured = {
-      input_i: '-18.2',
-      input_tp: '-2.1',
-      input_lra: '7.5',
-      input_thresh: '-28.9',
-      target_offset: '0.4',
-    };
-    const f = loudnormApplyFilter(measured);
-    expect(f).toContain('measured_I=-18.2');
-    expect(f).toContain('measured_TP=-2.1');
-    expect(f).toContain('linear=true');
+  it('the second pass raises the measured program to its target in one step, its peaks held, its delay taken back', () => {
+    // -18.2 measured, -14 wanted: +4.2 dB, then the limiter at -1.5 dBFS without auto level.
+    expect(loudnessApplyFilter(-18.2)).toBe('volume=4.20dB,alimiter=limit=0.841395:attack=5:release=50:level=0:latency=1');
+    expect(loudnessApplyFilter(-9, -11)).toContain('volume=-2.00dB');
+    // Never a wild gain from a wild measurement.
+    expect(loudnessApplyFilter(-80)).toContain('volume=30.00dB');
   });
 
   it('measure-pass argv discards output via -f null', () => {

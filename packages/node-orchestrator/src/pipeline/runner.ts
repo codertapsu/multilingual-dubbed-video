@@ -45,6 +45,7 @@ import {
   PIPELINE_STEP_IDS,
   pipelineStepIndex,
   pipelineStepLabel,
+  outputLoudnessLufs,
   projectOutputVideoPath,
   projectOutputThumbnailPath,
   subtitleCheckOn,
@@ -134,6 +135,7 @@ import { anchorSegmentsToSpeech, needsSpeechMap, type SpeechRegion } from './seg
 import { tidyTranscript } from './transcriptTidy.js';
 import { cachedSpeechRegions, type SpeechMapService } from './speechMap.js';
 import { mixFingerprint, writeMixFingerprint } from './mixFingerprint.js';
+import { voiceWindowsOf } from './voiceWindows.js';
 import { projectBrandFiles, type BrandKit } from '../branding/brandKit.js';
 import { planGreetings } from '../branding/greetingPlanner.js';
 import { dubWindows, greetingSettingsKey, originalSpeech, readGreetingPlan, type SavedGreetingPlan } from '../branding/greetingMix.js';
@@ -475,6 +477,16 @@ export function progressBetween(onProgress: StepProgress, from: number, to: numb
  * about 8 min left" for the hour detection took on a 4-hour video).
  */
 const SPEAKERS_FROM = 0.5;
+
+/**
+ * How far the original goes down over the dub's lines (dB), on top of the
+ * project's ducking (media-worker mix.ts). Under the original's own dialogue
+ * (keep): measured on three series, the quietest line then stands 13-18 LU
+ * above it. Under music and effects (replace-vocals, ducking 0): a dip, so a
+ * loud score no longer buries the line and still plays between lines.
+ */
+const DUCK_DEPTH_UNDER_DIALOGUE_DB = -20;
+const DUCK_DEPTH_UNDER_MUSIC_DB = -10;
 
 /**
  * Above this time-stretch ratio a fitted line audibly changes delivery (rushed
@@ -3447,6 +3459,9 @@ export class PipelineRunner {
     let includeBackground = true;
     let duck = project.settings.duckOriginalAudio;
     let duckingLevelDb = project.settings.duckingLevelDb;
+    // How far the original goes down over the dub's lines: deep under the
+    // original's own dialogue (keep), a dip under music and effects.
+    let duckDepthDb = DUCK_DEPTH_UNDER_DIALOGUE_DB;
     // The separated voices, put back where a song plays (replace-vocals).
     let originalVocals: string | undefined;
 
@@ -3468,8 +3483,11 @@ export class PipelineRunner {
         this.deps.logger.info('Separated original into vocals + music/effects; mixing dub over the M&E bed.');
         originalAudio = separated.accompanimentPath;
         originalVocals = separated.vocalsPath;
-        duck = false;
+        // The music and effects at full level between lines, a dip under each
+        // one: at full level under the lines too, a loud score buried them.
+        duck = true;
         duckingLevelDb = 0;
+        duckDepthDb = DUCK_DEPTH_UNDER_MUSIC_DB;
       } else {
         this.deps.logger.warn(
           'Music & voice separation is not installed (Settings → Engines → "Music & voice separation"): the original is turned down under the dub instead of keeping its music at full volume.',
@@ -3478,7 +3496,16 @@ export class PipelineRunner {
       }
     }
 
-    this.deps.logger.info(`Mixing TTS track (original audio: ${mode})...`);
+    // Where the voice plays (every line, and the greeting): the original goes
+    // down over each window by a set depth, whatever the line's own level
+    // (pipeline/voiceWindows.ts).
+    const voiceWindows = voiceWindowsOf(
+      timelineSegments.map((s) => ({ startMs: s.startMs, playedMs: (s.durationMs ?? 0) / (s.speedRatio > 0 ? s.speedRatio : 1) })),
+    );
+    const targetLufs = outputLoudnessLufs(project.settings.outputLoudness);
+    this.deps.logger.info(
+      `Mixing TTS track (original audio: ${mode}${duck && includeBackground ? `, ${Math.abs(duckDepthDb)} dB lower under ${voiceWindows.length} stretch(es) of voice` : ''}; the video at ${targetLufs} LUFS)...`,
+    );
     await this.deps.media.duckAndMix(
       {
         originalAudio,
@@ -3488,6 +3515,9 @@ export class PipelineRunner {
         ttsGainDb: project.settings.ttsGainDb,
         includeBackground,
         duck,
+        voiceWindows,
+        duckDepthDb,
+        targetLufs,
         // With the original removed there is no bed at all — pure digital silence
         // between lines reads as "broken audio". Lay a very quiet room tone under
         // the dub (default on; settings.roomTone=false disables).

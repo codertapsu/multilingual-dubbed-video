@@ -34,6 +34,7 @@ import { BusyIndicatorComponent } from '../../shared/busy-indicator/busy-indicat
 import { OutputFolderComponent } from '../../shared/output-folder/output-folder.component';
 import { forgetLastOutputDir, readLastOutputDir, rememberOutputDir } from '../../core/util/last-output-folder';
 import { spotCheckApplies, spotCheckOn } from '../../core/util/source-checks';
+import { OUTPUT_LOUDNESS_OPTIONS } from '../../core/util/settings-options';
 import {
   ALL_SUBTITLE_EXPORT_MODES,
   SUBTITLE_EXPORT_MODE_HINTS,
@@ -1338,6 +1339,15 @@ export class NewProjectWizardComponent implements OnInit, OnDestroy, LeaveWhileB
     { value: -18, label: 'ducking-hint.strong' },
     { value: -24, label: 'ducking-hint.very-strong' },
   ];
+
+  /** How loud the finished video is: the same three the editor offers. */
+  protected readonly loudnessOptions = OUTPUT_LOUDNESS_OPTIONS;
+
+  protected setOutputLoudness(value: string): void {
+    const choice = OUTPUT_LOUDNESS_OPTIONS.find((o) => o.value === value)?.value;
+    // Standard is the default: it is not written out.
+    this.patchSettings('outputLoudness', choice && choice !== 'standard' ? choice : undefined);
+  }
 
   /** <select> values arrive as strings; coerce + guard before patching. */
   protected setDuckingLevel(value: string): void {

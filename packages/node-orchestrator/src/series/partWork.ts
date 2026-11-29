@@ -35,6 +35,7 @@ export const MIX_AND_RENDER_KEYS: ReadonlySet<keyof ProjectSettings> = new Set<k
   'renderQuality',
   'duckingLevelDb',
   'ttsGainDb',
+  'outputLoudness',
 ]);
 
 /**

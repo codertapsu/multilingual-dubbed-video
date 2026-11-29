@@ -1322,6 +1322,8 @@
     "max-speed": "Tốc độ nói tối đa",
     "time-stretch": "Time-stretch",
     "tts-gain": "Âm lượng giọng lồng tiếng",
+    "output-loudness": "Độ to của video hoàn chỉnh",
+    "output-loudness-hint": "Cả video được đưa về độ to này, giọng lồng tiếng luôn nổi rõ trên âm thanh gốc. Mức Chuẩn hợp với YouTube, nơi video to hơn sẽ bị giảm bớt; mức To hơn giúp nghe rõ trên điện thoại khi các video xung quanh đều to.",
     "subtitles-render": "Phụ đề & xuất video",
     "subtitles": "Phụ đề",
     "subtitle-position": "Vị trí phụ đề",
@@ -1664,6 +1666,8 @@
     "remove": "Xoá hoàn toàn",
     "remove-hint": "Chỉ nghe thấy giọng lồng tiếng. Lời thoại, nhạc và hiệu ứng gốc đều bị tắt.",
     "duck-level": "Âm lượng nền khi giọng lồng tiếng nói",
+    "output-loudness": "Độ to của video hoàn chỉnh",
+    "output-loudness-hint": "Cả video được đưa về độ to này, giọng lồng tiếng luôn nổi rõ trên âm thanh gốc. Mức Chuẩn hợp với YouTube, nơi video to hơn sẽ bị giảm bớt; mức To hơn giúp nghe rõ trên điện thoại khi các video xung quanh đều to.",
     "timing": "Độ chính xác thời gian",
     "forced-alignment": "Căn thời gian theo từ (forced alignment)",
     "forced-alignment-hint": "Siết đồng bộ phụ đề/lồng tiếng xuống khoảng 50 ms bằng engine “Forced alignment + diarization”.",
@@ -1936,6 +1940,11 @@
       "standard": "Vừa (−12 dB)",
       "strong": "Mạnh (−18 dB)",
       "very-strong": "Rất mạnh (−24 dB)"
+    },
+    "loudness": {
+      "standard": "Chuẩn (−14 LUFS: YouTube, TikTok, Facebook)",
+      "louder": "To hơn (−11 LUFS: cho điện thoại, khi các video xung quanh đều to)",
+      "quieter": "Nhỏ hơn (−16 LUFS: như trước bản 0.23.1)"
     },
     "speed": {
       "1-3": "1.3× — tự nhiên nhất",

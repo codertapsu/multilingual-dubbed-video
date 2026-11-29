@@ -369,9 +369,11 @@ export {
   buildMixMeasureArgs,
   buildMixFilterComplex,
   loudnormFilter,
-  loudnormApplyFilter,
+  loudnessApplyFilter,
   parseLoudnormJson,
   dbToVolumeArg,
+  DEFAULT_DUCK_DEPTH_DB,
+  DEFAULT_TARGET_LUFS,
   type DuckAndMixInput,
   type LoudnormMeasurements,
 } from './mix.js';

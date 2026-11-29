@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { mapWithConcurrency } from '@videodubber/media-worker';
 import { sanitizeBranding } from '../branding/sanitize.js';
 import { sanitizeBlurRegions } from '../picture/pictureSanitize.js';
 import { sanitizeWatermarkAuto } from '../picture/watermarkAuto.js';
@@ -34,6 +35,9 @@ import {
 import { ensureWorkspaceDirs, fileExists, workspacePaths, type WorkspacePaths } from './paths.js';
 import { acceptOutputDir, freeOutputBaseName, samePath } from './outputFolder.js';
 import { KeyedMutex } from '../keyedMutex.js';
+
+/** project.json files read at once when listing (the fs pool runs 4 at a time). */
+const LIST_READ_CONCURRENCY = 8;
 
 /** Generate a URL-safe, filesystem-safe project id. */
 export function generateProjectId(): string {
@@ -379,12 +383,16 @@ export class ProjectStore {
       throw err;
     }
 
-    const projects: Project[] = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const project = await readJson<Project>(this.paths(entry.name).projectJson).catch(() => undefined);
-      if (project) projects.push(this.withOutputFolder(project));
-    }
+    // A few at a time. One after the other, the 112 reads of the user's list
+    // each waited in turn for a hard disk that renders were writing gigabytes
+    // to, and GET /projects took 10-35 s (2026-11-28/29); the list's own work
+    // is under half a second.
+    const read = await mapWithConcurrency(
+      entries.filter((entry) => entry.isDirectory()),
+      LIST_READ_CONCURRENCY,
+      (entry) => readJson<Project>(this.paths(entry.name).projectJson).catch(() => undefined),
+    );
+    const projects = read.filter((p): p is Project => p !== undefined).map((p) => this.withOutputFolder(p));
 
     // Most-recently-updated first.
     projects.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));

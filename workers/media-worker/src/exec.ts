@@ -236,7 +236,8 @@ function tail(s: string, n: number): string {
 
 /**
  * True when the file opens with a WAV header (`RIFF` or `RF64`, then `WAVE`).
- * Unreadable or short files are not WAVs.
+ * Unreadable or short files are not WAVs. Synchronous: the runners use
+ * {@link opensAsWavAsync} through {@link forceWavInputsAsync}.
  */
 export function opensAsWav(file: string): boolean {
   let fd: number | undefined;
@@ -282,14 +283,48 @@ export function forceWavInputs(args: readonly string[], isWav: (file: string) =>
   return out;
 }
 
+/** {@link opensAsWav} off the event loop. */
+export async function opensAsWavAsync(file: string): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof fsp.open>> | undefined;
+  try {
+    handle = await fsp.open(file, 'r');
+    const head = Buffer.alloc(12);
+    const { bytesRead } = await handle.read(head, 0, 12, 0);
+    if (bytesRead < 12) return false;
+    const riff = head.toString('latin1', 0, 4);
+    return (riff === 'RIFF' || riff === 'RF64') && head.toString('latin1', 8, 12) === 'WAVE';
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * {@link forceWavInputs} with every header read off the event loop, a few at
+ * a time. The voice timeline's mixes take 600-800 clips between them, and
+ * each `-i` used to be opened and read synchronously: with the projects on
+ * a hard disk the whole backend froze for seconds at the start of every mix
+ * (3.6 s at 12:01 and 9.8 s at 11:51 on 2026-11-29, on 0.23.3, after its
+ * accessSync loop was gone).
+ */
+export async function forceWavInputsAsync(args: readonly string[]): Promise<string[]> {
+  const inputs = [...new Set(args.flatMap((arg, i) => (arg === '-i' && args[i + 1] !== undefined ? [args[i + 1]!] : [])))];
+  const wav = new Set<string>();
+  await mapWithConcurrency(inputs, INPUT_CHECK_CONCURRENCY, async (file) => {
+    if (await opensAsWavAsync(file)) wav.add(file);
+  });
+  return forceWavInputs(args, (file) => wav.has(file));
+}
+
 /** Run ffmpeg with an argv array. ENOENT -> FFMPEG_NOT_FOUND. */
-export function runFfmpeg(args: string[], opts: RunOptions = {}): Promise<RunResult> {
-  return run(resolveFfmpegBinary(), forceWavInputs(args, opensAsWav), 'FFMPEG_NOT_FOUND', opts);
+export async function runFfmpeg(args: string[], opts: RunOptions = {}): Promise<RunResult> {
+  return run(resolveFfmpegBinary(), await forceWavInputsAsync(args), 'FFMPEG_NOT_FOUND', opts);
 }
 
 /** Run ffprobe with an argv array. ENOENT -> FFPROBE_NOT_FOUND. */
-export function runFfprobe(args: string[], opts: RunOptions = {}): Promise<RunResult> {
-  return run(resolveFfprobeBinary(), forceWavInputs(args, opensAsWav), 'FFPROBE_NOT_FOUND', opts);
+export async function runFfprobe(args: string[], opts: RunOptions = {}): Promise<RunResult> {
+  return run(resolveFfprobeBinary(), await forceWavInputsAsync(args), 'FFPROBE_NOT_FOUND', opts);
 }
 
 /** The error for an input that does not exist or cannot be read. */
@@ -343,24 +378,39 @@ export async function assertInputsReadable(inputPaths: readonly string[]): Promi
   await mapWithConcurrency(inputPaths, INPUT_CHECK_CONCURRENCY, (p) => assertInputReadableAsync(p));
 }
 
+/** The error for an output folder that is missing or not writable. */
+function unwritableOutput(parent: string, err: unknown): AppErrorException {
+  return new AppErrorException({
+    code: 'OUTPUT_NOT_WRITABLE',
+    message: `Output directory is not writable: ${parent}`,
+    cause: err instanceof Error ? err.message : String(err),
+    remediation: 'Ensure the destination folder exists and your user can write to it.',
+    docsRef: 'docs/TROUBLESHOOTING.md#output',
+  });
+}
+
 /**
  * Validate that an output path's parent directory exists and is writable.
  * Throws OUTPUT_NOT_WRITABLE otherwise. (We do not create the directory here;
- * the orchestrator owns workspace creation.)
+ * the orchestrator owns workspace creation.) Synchronous: where it can wait,
+ * use {@link assertOutputWritableAsync}.
  */
 export function assertOutputWritable(outputPath: string): void {
   const parent = dirname(resolvePath(outputPath));
   try {
     accessSync(parent, fsConstants.W_OK);
   } catch (err) {
-    const cause = err instanceof Error ? err.message : String(err);
-    throw new AppErrorException({
-      code: 'OUTPUT_NOT_WRITABLE',
-      message: `Output directory is not writable: ${parent}`,
-      cause,
-      remediation: 'Ensure the destination folder exists and your user can write to it.',
-      docsRef: 'docs/TROUBLESHOOTING.md#output',
-    });
+    throw unwritableOutput(parent, err);
+  }
+}
+
+/** {@link assertOutputWritable} off the event loop. */
+export async function assertOutputWritableAsync(outputPath: string): Promise<void> {
+  const parent = dirname(resolvePath(outputPath));
+  try {
+    await fsp.access(parent, fsConstants.W_OK);
+  } catch (err) {
+    throw unwritableOutput(parent, err);
   }
 }
 

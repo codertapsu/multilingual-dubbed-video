@@ -30,7 +30,7 @@
  * Arg-builders are pure (testable); renderFinalVideo spawns + probes duration.
  */
 
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import {
@@ -53,8 +53,8 @@ import {
   type VideoEncodeReport,
 } from './encoder.js';
 import {
-  assertInputReadable,
-  assertOutputWritable,
+  assertInputReadableAsync,
+  assertOutputWritableAsync,
   ffmpegHasFilter,
   runFfmpeg,
   type RunOptions,
@@ -274,9 +274,12 @@ export async function renderFinalVideo(
   runOpts: RunOptions = {},
   deps: RenderDeps = {},
 ): Promise<RenderFinalVideoReport> {
-  assertInputReadable(input.inputVideoPath);
-  assertInputReadable(input.audioPath);
-  assertOutputWritable(input.outputPath);
+  // Every file call here is off the event loop: the projects can live on a
+  // hard disk that the render before this one is still writing gigabytes to,
+  // and a synchronous call there held the whole backend (2026-11-29).
+  await assertInputReadableAsync(input.inputVideoPath);
+  await assertInputReadableAsync(input.audioPath);
+  await assertOutputWritableAsync(input.outputPath);
 
   // A logo, a part's window or its opening and closing, or parts of the
   // picture hidden: the picture is re-encoded through one filtergraph
@@ -306,7 +309,7 @@ export async function renderFinalVideo(
       input.subtitleExportMode === 'vtt-file') &&
     input.subtitlePath
   ) {
-    assertInputReadable(input.subtitlePath);
+    await assertInputReadableAsync(input.subtitlePath);
   }
 
   if (input.subtitleExportMode === 'burned-in') {
@@ -339,7 +342,7 @@ export async function renderFinalVideo(
     return runFfmpeg(args, runOpts);
   });
 
-  const sidecarSubtitlePaths = copySidecar(input);
+  const sidecarSubtitlePaths = await copySidecar(input);
   const durationMs = await probeDurationMs(input.outputPath);
 
   return {
@@ -350,11 +353,11 @@ export async function renderFinalVideo(
 }
 
 /** Copy the sidecar subtitle next to the output for srt-file / vtt-file modes. */
-function copySidecar(input: RenderFinalVideoOptions): string[] {
+async function copySidecar(input: RenderFinalVideoOptions): Promise<string[]> {
   const sidecarDest = sidecarDestinationPath(input.outputPath, input.subtitleExportMode);
   if (!sidecarDest || !input.subtitlePath) return [];
-  assertInputReadable(input.subtitlePath);
-  copyFileSync(input.subtitlePath, sidecarDest);
+  await assertInputReadableAsync(input.subtitlePath);
+  await fsp.copyFile(input.subtitlePath, sidecarDest);
   return [sidecarDest];
 }
 
@@ -362,16 +365,16 @@ function copySidecar(input: RenderFinalVideoOptions): string[] {
  * The styled ASS script a burned-in render draws (or the subtitle itself when
  * it already is one), on the video's pixel grid.
  */
-function writeBurnScript(
+async function writeBurnScript(
   input: RenderFinalVideoOptions,
   subtitlePath: string,
   burnFont: BurnFont,
   geometry: Pick<VideoGeometry, 'width' | 'height'>,
   durationMs: number,
   scratch: string,
-): string {
+): Promise<string> {
   if (isAssScript(subtitlePath)) return subtitlePath;
-  const cues = parseSubtitleCues(readFileSync(subtitlePath, 'utf8'));
+  const cues = parseSubtitleCues(await fsp.readFile(subtitlePath, 'utf8'));
   const style = { ...input.burnSubtitleStyle, fontFamily: burnFont.family };
   // The video's own subtitles, when found: the dub's text keeps clear of them.
   const layout = computeAssLayout(style, geometry.width, geometry.height, {
@@ -381,7 +384,7 @@ function writeBurnScript(
   // covers streams that run slightly long. Unknown duration: the ASS max.
   const endMs = durationMs > 0 ? durationMs + 1000 : Number.MAX_SAFE_INTEGER;
   const scriptPath = join(scratch, 'burn.ass');
-  writeFileSync(scriptPath, buildAssDocument(cues, layout, endMs), 'utf8');
+  await fsp.writeFile(scriptPath, buildAssDocument(cues, layout, endMs), 'utf8');
   return scriptPath;
 }
 
@@ -409,8 +412,8 @@ async function renderFiltered(
   }
   if (burning && !input.subtitlePath) throw missingSubtitle('burned-in');
   if (input.subtitleExportMode === 'embedded-soft' && !input.subtitlePath) throw missingSubtitle('embedded-soft');
-  if (input.subtitlePath) assertInputReadable(input.subtitlePath);
-  if (input.logo) assertInputReadable(input.logo.imagePath);
+  if (input.subtitlePath) await assertInputReadableAsync(input.subtitlePath);
+  if (input.logo) await assertInputReadableAsync(input.logo.imagePath);
 
   const geometry = await probeVideoGeometry(input.inputVideoPath, runOpts);
   // A part runs its window; a whole video its picture (not the container,
@@ -431,13 +434,15 @@ async function renderFiltered(
       });
     }
   }
-  const scratch = mkdtempSync(join(tmpdir(), 'vd-render-'));
+  const scratch = await fsp.mkdtemp(join(tmpdir(), 'vd-render-'));
   try {
-    const burnScriptPath = burning ? writeBurnScript(input, input.subtitlePath!, burnFont, geometry, durationMs, scratch) : undefined;
+    const burnScriptPath = burning
+      ? await writeBurnScript(input, input.subtitlePath!, burnFont, geometry, durationMs, scratch)
+      : undefined;
     let cardsScriptPath: string | undefined;
     if (cards.length > 0) {
       cardsScriptPath = join(scratch, 'cards.ass');
-      writeFileSync(cardsScriptPath, buildCardsAss(cards, geometry.width, geometry.height, burnFont.family), 'utf8');
+      await fsp.writeFile(cardsScriptPath, buildCardsAss(cards, geometry.width, geometry.height, burnFont.family), 'utf8');
     }
     const probe = wantsHardwareEncoder(input.renderQuality)
       ? await (deps.probeHardwareEncoder ?? cachedHardwareEncoderProbe)()
@@ -478,12 +483,12 @@ async function renderFiltered(
     return {
       outputPath: input.outputPath,
       durationMs: await probeDurationMs(input.outputPath),
-      sidecarSubtitlePaths: copySidecar(input),
+      sidecarSubtitlePaths: await copySidecar(input),
       videoEncoder: { ...report, ...(probe ? { probe: probe.attempts } : {}) },
       burnFont,
     };
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    await fsp.rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -509,9 +514,9 @@ async function renderBurnedIn(
   const videoMs = await probeVideoLengthMs(input.inputVideoPath, runOpts);
   const burnFont = chooseBurnFont(resolveFontsDir(input.fontsDir), input.burnSubtitleStyle?.fontFamily);
   const fontsDir = burnFont.fontsDir;
-  const scratch = mkdtempSync(join(tmpdir(), 'vd-burn-'));
+  const scratch = await fsp.mkdtemp(join(tmpdir(), 'vd-burn-'));
   try {
-    const scriptPath = writeBurnScript(input, subtitlePath, burnFont, geometry, geometry.durationMs, scratch);
+    const scriptPath = await writeBurnScript(input, subtitlePath, burnFont, geometry, geometry.durationMs, scratch);
 
     const probe = wantsHardwareEncoder(input.renderQuality)
       ? await (deps.probeHardwareEncoder ?? cachedHardwareEncoderProbe)()
@@ -542,6 +547,6 @@ async function renderBurnedIn(
     );
     return { videoEncoder: { ...report, ...(probe ? { probe: probe.attempts } : {}) }, burnFont };
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    await fsp.rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
 }

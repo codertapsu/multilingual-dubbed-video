@@ -10,6 +10,8 @@ vi.mock('./exec.js', () => ({
   runFfmpeg: vi.fn(),
   assertInputReadable: vi.fn(),
   assertOutputWritable: vi.fn(),
+  assertInputReadableAsync: vi.fn(async () => undefined),
+  assertOutputWritableAsync: vi.fn(async () => undefined),
   ffmpegHasFilter: vi.fn(async () => true),
   listFfmpegEncoders: vi.fn(async () => new Set<string>()),
   resolveFfmpegBinary: vi.fn(() => 'ffmpeg'),
@@ -29,6 +31,15 @@ import { renderFinalVideo, type RenderFinalVideoOptions } from './render.js';
 import { escapeSubtitlePathForFilter } from './subtitles.js';
 
 const runFfmpegMock = vi.mocked(runFfmpeg);
+
+describe('renderFinalVideo off the event loop', () => {
+  it('never touches the disk synchronously: it runs inside the orchestrator', () => {
+    // The projects can live on a hard disk the previous render is still
+    // writing to; a synchronous call there held the whole backend (2026-11-29).
+    const source = readFileSync(join(import.meta.dirname, 'render.ts'), 'utf8');
+    expect(source).not.toMatch(/\b\w+Sync\(|assertInputReadable\(|assertOutputWritable\(/);
+  });
+});
 
 describe('renderFinalVideo burned-in', () => {
   let dir: string;

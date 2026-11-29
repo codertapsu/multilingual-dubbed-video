@@ -12,4 +12,5 @@ export const QUALITY_LABELS: Readonly<Record<LineQualityFlag, { label: string; t
   pinyin: { label: 'editor.quality.pinyin', title: 'editor.quality.pinyin-title' },
   alternatives: { label: 'editor.quality.alternatives', title: 'editor.quality.alternatives-title' },
   'no-diacritics': { label: 'editor.quality.no-diacritics', title: 'editor.quality.no-diacritics-title' },
+  'wrong-name': { label: 'editor.quality.wrong-name', title: 'editor.quality.wrong-name-title' },
 };

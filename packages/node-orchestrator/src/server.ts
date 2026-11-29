@@ -736,7 +736,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // local-LLM translation models). The UI polls /providers/ollama/pull-status.
   const ollamaPulls = new OllamaPullManager(OLLAMA_URL);
 
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: false,
+    // Closing ends the window's event streams too. They hijack their reply,
+    // and the default close (idle connections only) waited for them for good:
+    // every update and quit on Windows ended in the shell's kill 8 s after
+    // /shutdown (shell.log, 2026-11-27 to 2026-11-29), and the close hooks
+    // below, the one that stops the engines included, never ran.
+    forceCloseConnections: true,
+  });
 
   app.addHook('onClose', async () => {
     clearInterval(gateTimer);
@@ -4187,6 +4195,8 @@ async function sendFileWithRanges(req: FastifyRequest, reply: FastifyReply, file
  * Idempotent: repeated calls (embedders, tests) install the handlers once.
  */
 let lifecycleInstalled = false;
+/** Under the shell's 8-second wait, so the process leaves by itself. */
+const SHUTDOWN_DEADLINE_MS = 6_000;
 /**
  * Leave the process the graceful way (POST /shutdown). A no-op until
  * installProcessLifecycle runs: a server embedded in a test must not exit.
@@ -4200,6 +4210,14 @@ export function installProcessLifecycle(app: FastifyInstance, config: Orchestrat
   const shutdown = (): void => {
     if (closing) return;
     closing = true;
+    // A close hook that hangs must not hold the process until the shell kills
+    // it (8 s after /shutdown, sidecar.rs GRACEFUL_STOP_TIMEOUT), which says
+    // nothing about why. The dubs were paused before this runs.
+    const deadline = setTimeout(() => {
+      console.error(`[orchestrator] the close did not finish in ${SHUTDOWN_DEADLINE_MS / 1000} s; leaving anyway.`);
+      process.exit(0);
+    }, SHUTDOWN_DEADLINE_MS);
+    deadline.unref();
     void app.close().finally(() => process.exit(0));
   };
   requestShutdown = shutdown;

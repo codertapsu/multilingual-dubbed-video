@@ -15,9 +15,17 @@
  * The partial lives in the SAME directory as the destination so the rename is a
  * cheap same-filesystem operation (a temp dir could be on another volume, where
  * rename falls back to a copy — or fails outright).
+ *
+ * Cheap, not instant: renaming a re-render over the previous one frees a file of
+ * a gigabyte or two, on a disk still flushing the one ffmpeg just wrote (and
+ * Defender scanning it). Measured on the user's PC, whose projects live on a
+ * 2.5" hard disk: 0.5-1.6 s for 1 GB. This module runs inside the orchestrator,
+ * so it renames and removes off the event loop. It renamed synchronously, and
+ * the end of every re-render froze the whole backend, the window's requests
+ * with it (event-loop stalls of 2.9-5.5 s, one per render, 2026-11-29).
  */
 
-import { renameSync, rmSync } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 
 /**
@@ -34,12 +42,11 @@ export function partialPathFor(dest: string): string {
 }
 
 /** Best-effort removal; never masks the original failure. */
-function removeQuietly(filePath: string): void {
-  try {
-    rmSync(filePath, { force: true });
-  } catch {
+async function removeQuietly(filePath: string): Promise<void> {
+  // A stale partial can be a whole half-written render: never on the event loop.
+  await fsp.rm(filePath, { force: true }).catch(() => {
     /* ignore — a leftover .partial is harmless, an exception here is not */
-  }
+  });
 }
 
 /**
@@ -55,12 +62,12 @@ export async function writeAtomically<T>(
   write: (partialPath: string) => Promise<T>,
 ): Promise<T> {
   const partial = partialPathFor(dest);
-  removeQuietly(partial);
+  await removeQuietly(partial);
   let result: T;
   try {
     result = await write(partial);
   } catch (err) {
-    removeQuietly(partial);
+    await removeQuietly(partial);
     throw err;
   }
   // Rename is atomic within a filesystem and overwrites an existing dest, which
@@ -68,7 +75,7 @@ export async function writeAtomically<T>(
   try {
     await renameReplacing(partial, dest);
   } catch (err) {
-    removeQuietly(partial);
+    await removeQuietly(partial);
     throw err;
   }
   return result;
@@ -100,7 +107,7 @@ export async function renameReplacing(
     platform?: NodeJS.Platform;
   } = {},
 ): Promise<void> {
-  const rename = deps.rename ?? (async (a: string, b: string) => renameSync(a, b));
+  const rename = deps.rename ?? ((a: string, b: string) => fsp.rename(a, b));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const retries = (deps.platform ?? process.platform) === 'win32' ? RENAME_RETRY_DELAYS_MS : [];
   for (let attempt = 0; ; attempt++) {

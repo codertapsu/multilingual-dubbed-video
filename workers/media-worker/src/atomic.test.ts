@@ -16,6 +16,16 @@ import {
  * half-length dub. `writeAtomically` is what makes "the file exists" mean "the
  * file is finished".
  */
+describe('off the event loop', () => {
+  it('never touches the disk synchronously: it runs inside the orchestrator', () => {
+    // Renaming a re-render over the previous one took 0.5-1.6 s per GB on the
+    // user's hard disk, and done synchronously it froze the whole backend at
+    // the end of every render (stalls of 2.9-5.5 s, 2026-11-29).
+    const source = readFileSync(join(import.meta.dirname, 'atomic.ts'), 'utf8');
+    expect(source).not.toMatch(/\b\w+Sync\(/);
+  });
+});
+
 describe('partialPathFor', () => {
   it('keeps the extension so ffmpeg still infers the muxer', () => {
     expect(partialPathFor(join('/a/b', 'output.mp4'))).toBe(join('/a/b', 'output.partial.mp4'));

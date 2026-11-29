@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 vi.mock('./exec.js', () => ({
   runFfmpeg: vi.fn(),
   assertInputReadable: vi.fn(),
+  assertInputsReadable: vi.fn(async () => undefined),
   assertOutputWritable: vi.fn(),
 }));
 vi.mock('./probe.js', () => ({ probeDurationMs: vi.fn(async () => 1000) }));

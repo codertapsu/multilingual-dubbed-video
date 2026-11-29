@@ -36,7 +36,7 @@ import { AppErrorException, type AlignedSegment, type TimeStretchEngine } from '
 import { writeAtomically } from './atomic.js';
 import { defaultMixConcurrency, mapWithConcurrency } from './concurrency.js';
 import {
-  assertInputReadable,
+  assertInputsReadable,
   assertOutputWritable,
   runFfmpeg,
   type RunOptions,
@@ -498,10 +498,10 @@ export async function buildTtsTimeline(
     }))
     .sort((a, b) => a.startMs - b.startMs);
 
-  // Validate every source clip exists before we spend time on ffmpeg.
-  for (const clip of clips) {
-    assertInputReadable(clip.audioPath);
-  }
+  // Validate every source clip exists before we spend time on ffmpeg: off the
+  // event loop. One accessSync per clip, 600-800 in one turn, froze the whole
+  // backend for seconds at the start of every re-render's mix (exec.ts).
+  await assertInputsReadable(clips.map((clip) => clip.audioPath));
 
   // Resolve the stretch mechanism per clip (rubberband filter / CLI / atempo).
   // The CLI path needs a scratch dir for pre-stretched clips; create it lazily

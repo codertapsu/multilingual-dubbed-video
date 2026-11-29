@@ -3,7 +3,45 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { forceWavInputs, opensAsWav } from './exec.js';
+import { assertInputsReadable, forceWavInputs, opensAsWav } from './exec.js';
+
+describe('assertInputsReadable', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'vd-inputs-'));
+  });
+  afterEach(async () => {
+    await fsp.rm(dir, { recursive: true, force: true });
+  });
+
+  async function clips(n: number): Promise<string[]> {
+    const paths = Array.from({ length: n }, (_, i) => path.join(dir, `segment_${String(i).padStart(4, '0')}.wav`));
+    await Promise.all(paths.map((p) => fsp.writeFile(p, 'RIFF')));
+    return paths;
+  }
+
+  it('checks every clip of a part without holding the event loop', async () => {
+    // One accessSync per clip, 600-800 in one turn, froze the whole backend for
+    // seconds at the start of every re-render's mix (2026-11-29).
+    const paths = await clips(600);
+    let turned = false;
+    const check = assertInputsReadable(paths);
+    setImmediate(() => {
+      turned = true;
+    });
+    await check;
+    expect(turned).toBe(true);
+  });
+
+  it('names the clip that is missing, as UNSUPPORTED_MEDIA', async () => {
+    const paths = await clips(20);
+    const missing = path.join(dir, 'segment_9999.wav');
+    await expect(assertInputsReadable([...paths, missing])).rejects.toMatchObject({
+      code: 'UNSUPPORTED_MEDIA',
+      message: expect.stringContaining('segment_9999.wav'),
+    });
+  });
+});
 
 describe('forceWavInputs', () => {
   const wavs = new Set(['a.wav', 'b.wav']);

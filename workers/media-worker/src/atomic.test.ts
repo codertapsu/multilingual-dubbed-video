@@ -19,8 +19,7 @@ import {
 describe('off the event loop', () => {
   it('never touches the disk synchronously: it runs inside the orchestrator', () => {
     // Renaming a re-render over the previous one took 0.5-1.6 s per GB on the
-    // user's hard disk, and done synchronously it froze the whole backend at
-    // the end of every render (stalls of 2.9-5.5 s, 2026-11-29).
+    // user's hard disk; done synchronously, the whole backend waited for it.
     const source = readFileSync(join(import.meta.dirname, 'atomic.ts'), 'utf8');
     expect(source).not.toMatch(/\b\w+Sync\(/);
   });

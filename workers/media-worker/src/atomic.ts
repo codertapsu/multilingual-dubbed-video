@@ -20,9 +20,8 @@
  * a gigabyte or two, on a disk still flushing the one ffmpeg just wrote (and
  * Defender scanning it). Measured on the user's PC, whose projects live on a
  * 2.5" hard disk: 0.5-1.6 s for 1 GB. This module runs inside the orchestrator,
- * so it renames and removes off the event loop. It renamed synchronously, and
- * the end of every re-render froze the whole backend, the window's requests
- * with it (event-loop stalls of 2.9-5.5 s, one per render, 2026-11-29).
+ * so it renames and removes off the event loop: a synchronous rename held the
+ * whole backend, and the window's requests, for as long as that took.
  */
 
 import { promises as fsp } from 'node:fs';

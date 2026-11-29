@@ -16,7 +16,7 @@
  * derivation are pure and unit-tested against real ffmpeg output.
  */
 
-import { assertInputReadable, runFfmpeg } from './exec.js';
+import { assertInputReadableAsync, runFfmpeg } from './exec.js';
 import { probeDurationMs } from './probe.js';
 
 /**
@@ -196,7 +196,8 @@ export function deriveSpeechMeasurement(
  * Writes nothing; safe to run on clips the pipeline is about to use.
  */
 export async function measureSpeech(input: string, opts: MeasureSpeechOptions = {}): Promise<SpeechMeasurement> {
-  assertInputReadable(input);
+  // Off the event loop: alignment measures every clip of a part, 600 and more.
+  await assertInputReadableAsync(input);
   const noiseDb = opts.noiseDb ?? SPEECH_NOISE_DB;
   const minSilenceMs = Math.max(1, opts.minSilenceMs ?? SPEECH_MIN_SILENCE_MS);
   const run = { timeoutMs: opts.timeoutMs ?? 60_000, ...(opts.signal ? { signal: opts.signal } : {}) };

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { assertInputsReadable, forceWavInputs, opensAsWav } from './exec.js';
+import { assertInputsReadable, forceWavInputs, forceWavInputsAsync, opensAsWav, opensAsWavAsync } from './exec.js';
 
 describe('assertInputsReadable', () => {
   let dir: string;
@@ -97,5 +97,30 @@ describe('opensAsWav', () => {
     expect(opensAsWav(path.join(dir, 'ts.wav'))).toBe(false);
     expect(opensAsWav(path.join(dir, 'short.wav'))).toBe(false);
     expect(opensAsWav(path.join(dir, 'missing.wav'))).toBe(false);
+  });
+
+  it('reads the same headers off the event loop', async () => {
+    await fsp.writeFile(path.join(dir, 'tone.wav'), header('RIFF', 'WAVE'));
+    await fsp.writeFile(path.join(dir, 'avi.wav'), header('RIFF', 'AVI '));
+    await fsp.writeFile(path.join(dir, 'short.wav'), Buffer.from('RIFF'));
+    expect(await opensAsWavAsync(path.join(dir, 'tone.wav'))).toBe(true);
+    expect(await opensAsWavAsync(path.join(dir, 'avi.wav'))).toBe(false);
+    expect(await opensAsWavAsync(path.join(dir, 'short.wav'))).toBe(false);
+    expect(await opensAsWavAsync(path.join(dir, 'missing.wav'))).toBe(false);
+  });
+
+  it('names the WAV inputs of a 600-clip mix like the synchronous check, without holding the event loop', async () => {
+    // Each -i was opened and read synchronously: on the user's hard disk the
+    // backend froze for seconds at the start of every mix (2026-11-29).
+    const clips = Array.from({ length: 600 }, (_, i) => path.join(dir, `segment_${String(i).padStart(4, '0')}.wav`));
+    await Promise.all(clips.map((c, i) => fsp.writeFile(c, i % 7 === 0 ? header('RIFF', 'AVI ') : header('RIFF', 'WAVE'))));
+    const args = ['-y', '-f', 'lavfi', '-i', 'anullsrc', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', 'amix', 'out.wav'];
+    let turned = false;
+    const forced = forceWavInputsAsync(args);
+    setImmediate(() => {
+      turned = true;
+    });
+    expect(await forced).toEqual(forceWavInputs(args, opensAsWav));
+    expect(turned).toBe(true);
   });
 });

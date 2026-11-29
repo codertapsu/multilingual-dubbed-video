@@ -329,6 +329,9 @@ projects live on a 2.5" hard disk, and a synchronous call there holds every requ
 - The voice timeline checked its 600–800 clips with one `accessSync` each, all in one turn. That
   stalled the whole backend for 2.7–8.5 s at the start of every mix: one stall per re-render, worse
   while a 16 GB model loaded.
+- With that gone (0.23.3), `runFfmpeg` still opened and read every `-i` synchronously to name WAV
+  inputs (`opensAsWav`), one turn per call: 1.5–9.8 s more at mix starts. `forceWavInputsAsync` reads
+  the headers off the event loop.
 - The atomic publish renamed each re-render over the previous one with `renameSync`: 0.5–1.6 s per GB.
 
 Check many files with `assertInputsReadable` and one with `assertInputReadableAsync` (`exec.ts`).

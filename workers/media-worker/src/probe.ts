@@ -12,7 +12,7 @@ import {
   type MediaInfo,
   type VideoStreamInfo,
 } from '@videodubber/shared';
-import { assertInputReadable, runFfprobe, type RunOptions } from './exec.js';
+import { assertInputReadableAsync, runFfprobe, type RunOptions } from './exec.js';
 
 /** Build the ffprobe argv array for a full format+streams JSON probe. */
 export function buildProbeArgs(inputPath: string): string[] {
@@ -187,7 +187,8 @@ export function ffprobeJsonToMediaInfo(json: FfprobeJson, inputPath: string): Me
 
 /** Probe a media file and return its MediaInfo. */
 export async function probe(inputPath: string, opts: RunOptions = {}): Promise<MediaInfo> {
-  assertInputReadable(inputPath);
+  // Off the event loop: alignment probes every clip of a part.
+  await assertInputReadableAsync(inputPath);
   const { stdout } = await runFfprobe(buildProbeArgs(inputPath), opts);
 
   let json: FfprobeJson;

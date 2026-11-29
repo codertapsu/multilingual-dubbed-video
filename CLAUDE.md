@@ -324,10 +324,15 @@ health polling (libuv#5106, fixed in Node 24.16.0). `fetch-node.*` downloads the
 Only a debugger sees such a crash: attach one that leaves kill-on-exit off. ProcDump leaves it on, so
 ending ProcDump kills the backend.
 
-**The media worker runs inside the orchestrator: its file calls are the backend's.** Its atomic
-publish renamed each re-render over the previous one with `renameSync`. That takes 0.5–1.6 s per GB
-on the user's 2.5" hard disk, where the projects live, so the end of every render froze the whole
-backend for seconds. `atomic.ts` never touches the disk synchronously (`atomic.test.ts`).
+**The media worker runs inside the orchestrator: its file calls are the backend's.** The user's
+projects live on a 2.5" hard disk, and a synchronous call there holds every request.
+- The voice timeline checked its 600–800 clips with one `accessSync` each, all in one turn. That
+  stalled the whole backend for 2.7–8.5 s at the start of every mix: one stall per re-render, worse
+  while a 16 GB model loaded.
+- The atomic publish renamed each re-render over the previous one with `renameSync`: 0.5–1.6 s per GB.
+
+Check many files with `assertInputsReadable` and one with `assertInputReadableAsync` (`exec.ts`).
+`atomic.ts` never touches the disk synchronously (`atomic.test.ts`).
 
 **Python must be 3.12, not ">= 3.12".** The bundled runtime is CPython 3.12.16 (`fetch-python` runs
 `uv python install 3.12`, so the patch version is whatever the pinned uv knows — bumping uv moves it;

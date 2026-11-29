@@ -156,6 +156,42 @@ describe('scoring and picking candidates', () => {
   });
 });
 
+describe('a name read into something else (claude-dubber, Phong Thủy Thiên Sư part 18, 2026-11-29)', () => {
+  it('flags 小东洋 as "Tiểu Đông Dương", Indochina where the source says Japan', () => {
+    expect(checkDubLine('Tiểu Đông Dương, cút khỏi đây!', zhVi('小东洋，滚出去！'))).toEqual(['wrong-name']);
+    // Traditional characters, and any case or spacing.
+    expect(checkDubLine('Bọn tiểu đông  dương lại đến rồi', zhVi('小東洋又來了'))).toEqual(['wrong-name']);
+  });
+
+  it('flags the other established names read literally', () => {
+    expect(checkDubLine('Năm đó ở Hương Giang, ta mới hai mươi tuổi', zhVi('那年在香江，我才二十岁'))).toEqual(['wrong-name']);
+    expect(checkDubLine('Xin mã tổ phù hộ', zhVi('请妈祖保佑'))).toEqual(['wrong-name']);
+    expect(checkDubLine('Mụ Tổ hiển linh rồi', zhVi('媽祖顯靈了'))).toEqual(['wrong-name']);
+  });
+
+  it('passes the established names, and "Đông Dương" where the source means it', () => {
+    expect(checkDubLine('Bọn lùn Nhật Bản, cút khỏi đây!', zhVi('小东洋，滚出去！'))).toEqual([]);
+    expect(checkDubLine('Người Đông Doanh lại đến rồi', zhVi('东洋人又来了'))).toEqual([]);
+    expect(checkDubLine('Hồng Kông năm đó', zhVi('那年的香江'))).toEqual([]);
+    expect(checkDubLine('Chiến tranh Đông Dương', zhVi('印度支那战争'))).toEqual([]);
+  });
+
+  it('is a zh→vi check: other languages and other targets are left alone', () => {
+    expect(checkDubLine('Tiểu Đông Dương', { sourceText: '東洋', sourceLanguage: 'ja', targetLanguage: 'vi' })).toEqual([]);
+    expect(checkDubLine('The Dong Duong', { sourceText: '东洋', sourceLanguage: 'zh', targetLanguage: 'en' })).toEqual([]);
+  });
+
+  it('names the reading at fault and the name to use, and weighs between pinyin and no diacritics', () => {
+    expect(wordsAtFault('Bọn tiểu đông dương!', zhVi('小东洋'), ['wrong-name'])).toEqual(['đông dương']);
+    const problem = describeFlags(['wrong-name'], 'vi');
+    expect(problem).toContain('established Vietnamese name');
+    expect(problem).toContain('东洋 → Nhật Bản (or Đông Doanh), never "Đông Dương" (Indochina)');
+    expect(problem).toContain('never "Mã Tổ" or "Mụ Tổ"');
+    expect(qualityScore(['wrong-name'])).toBeLessThan(qualityScore(['pinyin']));
+    expect(qualityScore(['wrong-name'])).toBeGreaterThan(qualityScore(['no-diacritics']));
+  });
+});
+
 describe('the words at fault (the second repair names them)', () => {
   const ctx = { sourceText: '昆仑墟的鸿蒙', sourceLanguage: 'zh', targetLanguage: 'vi-VN' };
   it('the word with Chinese letters, the pinyin name, the hedge, each as written', () => {

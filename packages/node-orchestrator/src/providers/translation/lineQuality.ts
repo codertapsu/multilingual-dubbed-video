@@ -11,10 +11,11 @@
  * step's repair pass, review-and-refine, auto-fit shortening) uses the same
  * verdict, so no pass can accept a line another would reject.
  *
- * Pure and dependency-free: no orchestrator imports, so the translation
- * modules can all depend on it without a cycle.
+ * Pure and dependency-free: no orchestrator imports (viNames.ts is a leaf),
+ * so the translation modules can all depend on it without a cycle.
  */
 import type { TranscriptSegment } from '@videodubber/shared';
+import { misreadNames, viEstablishedNamesCases } from './viNames.js';
 
 /** One failed check (persisted on the segment as `qualityFlags`). */
 export type QualityFlag = NonNullable<TranscriptSegment['qualityFlags']>[number];
@@ -308,6 +309,7 @@ export function wordsAtFault(text: string, ctx: LineCheckContext, flags: readonl
     }
   }
   if (flags.includes('pinyin')) out.push(...pinyinNames(line));
+  if (flags.includes('wrong-name')) out.push(...misreadNames(ctx.sourceText, line));
   if (flags.includes('alternatives')) {
     for (const m of line.matchAll(ALTERNATIVES_RE)) {
       if (!UNIT_BEFORE_SLASH.test(m[1]!) && m[2]!.length > 1) out.push(m[0]);
@@ -353,6 +355,11 @@ export function checkDubLine(text: string | undefined, ctx: LineCheckContext): Q
   if (target === 'vi' && baseLanguage(ctx.sourceLanguage) === 'zh' && hasPinyinName(line)) {
     flags.push('pinyin');
   }
+  // A name read into something else (小东洋 as "Tiểu Đông Dương": Indochina,
+  // for Japan). The prompts carried the rule and a line still broke it.
+  if (target === 'vi' && baseLanguage(ctx.sourceLanguage) === 'zh' && misreadNames(ctx.sourceText, line).length > 0) {
+    flags.push('wrong-name');
+  }
   if (target === 'vi') {
     const words = latinWords(line);
     if (words.length >= 4 && !words.some((w) => VI_DIACRITIC_RE.test(w))) flags.push('no-diacritics');
@@ -365,6 +372,8 @@ const SEVERITY: Record<QualityFlag, number> = {
   untranslated: 16,
   'wrong-script': 8,
   pinyin: 4,
+  // Voiced fine, and says the wrong thing.
+  'wrong-name': 3,
   'no-diacritics': 2,
   alternatives: 1,
 };
@@ -410,6 +419,8 @@ export function describeFlags(flags: readonly QualityFlag[], targetLanguage: str
           : 'it contains a pinyin (romanized Chinese) name — use the standard target-language form';
       case 'no-diacritics':
         return 'it has no Vietnamese diacritics at all — it must be natural Vietnamese with full tone marks';
+      case 'wrong-name':
+        return `it reads a name character by character into something else to Vietnamese viewers — use its established Vietnamese name (${viEstablishedNamesCases()})`;
       case 'alternatives':
         return 'it offers alternatives with "/" — choose exactly ONE form; the line is spoken aloud';
     }

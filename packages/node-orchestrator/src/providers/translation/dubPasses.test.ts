@@ -287,4 +287,19 @@ describe('before voicing: the second try (claude-dubber H7)', () => {
     expect(engine.prompts[0]).toContain('A first fix of these lines still failed the check');
     expect(engine.prompts[1]).toContain('already tried, still wrong (do not repeat): Panboya đến rồi');
   });
+
+  it('rewrites a name read into something else before any voice says it (小东洋, part 18)', async () => {
+    const engine = chat(() => 'Bọn lùn Nhật Bản, cút khỏi đây!');
+    const out = await retryFailingLines(
+      { ...zhVi, segments: [line('seg_0001', '小东洋，滚出去！', 'Tiểu Đông Dương, cút khỏi đây!')] },
+      engine,
+    );
+    expect(out.checked).toBe(1);
+    expect(out.repaired).toEqual([
+      { id: 'seg_0001', before: 'Tiểu Đông Dương, cút khỏi đây!', after: 'Bọn lùn Nhật Bản, cút khỏi đây!' },
+    ]);
+    expect(out.flagged).toEqual([]);
+    expect(engine.prompts[0]).toMatch(/words at fault: .*"Đông Dương"/);
+    expect(engine.prompts[0]).toContain('东洋 → Nhật Bản (or Đông Doanh)');
+  });
 });

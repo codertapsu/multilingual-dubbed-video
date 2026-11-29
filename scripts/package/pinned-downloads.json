@@ -72,5 +72,34 @@
     "aarch64-pc-windows-msvc": "505d9e65e7692bac3ddf98c66754aa26c5050c409c184af30a881a0a72cc85e3",
     "x86_64-unknown-linux-gnu": "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83",
     "aarch64-unknown-linux-gnu": "71279f8d3c67241e807b9d8db872d1bf541579fb9f08b7d1eb1682196d1e57dc"
+  },
+
+  "node": {
+    "comment": "The Node.js runtime the orchestrator sidecar is built on: the SEA base binary, which also makes the blob (scripts/package/build-orchestrator.*, through fetch-node.*). The build used whatever node was on PATH until 2026-11-29, and Windows builds shipped 24.15.0. Its libuv (1.51.0) passed RtlGetVersion an OSVERSIONINFOW whose size field was never set, on every TCP connect. Now and then the leftover value was the size of the larger struct, Windows wrote 8 bytes past it onto the /GS cookie, and the backend died with a silent 0xC0000409. Three times on 2026-11-28/29, each a few seconds into an engine start's health polling (libuv#5106; fixed in libuv 1.52, Node 24.16.0). Refresh from https://nodejs.org/dist/<version>/SHASUMS256.txt; stay on 24.21.0 or later.",
+    "version": "24.22.3",
+    "aarch64-apple-darwin": {
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.gz",
+      "sha256": "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd"
+    },
+    "x86_64-apple-darwin": {
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-x64.tar.gz",
+      "sha256": "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7"
+    },
+    "x86_64-pc-windows-msvc": {
+      "url": "https://nodejs.org/dist/v24.22.3/win-x64/node.exe",
+      "sha256": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6"
+    },
+    "aarch64-pc-windows-msvc": {
+      "url": "https://nodejs.org/dist/v24.22.3/win-arm64/node.exe",
+      "sha256": "172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.gz",
+      "sha256": "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
+    },
+    "aarch64-unknown-linux-gnu": {
+      "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.gz",
+      "sha256": "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8"
+    }
   }
 }

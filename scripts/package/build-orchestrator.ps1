@@ -28,7 +28,8 @@
   Override the auto-detected Rust host triple.
 
 .PARAMETER NodeBin
-  Path to the node binary to base the SEA on (default: node on PATH).
+  Path to the node binary to base the SEA on (default: the pinned Node from
+  fetch-node.ps1; an explicit one must be the same version).
 #>
 [CmdletBinding()]
 param(
@@ -57,7 +58,19 @@ function Resolve-Triple {
 }
 
 $Triple = Resolve-Triple
-if (-not $NodeBin) { $NodeBin = (Get-Command node).Source }
+# The PINNED Node (pinned-downloads.json, fetch-node.ps1), never whatever is on
+# PATH: this binary is the backend's runtime. PATH gave Windows builds 24.15.0,
+# whose libuv killed the backend now and then with a silent 0xC0000409 on a TCP
+# connect (2026-11-28/29). An explicit NodeBin must be that same version.
+$PinnedNode = (Get-Content -Raw (Join-Path $ScriptDir "pinned-downloads.json") | ConvertFrom-Json).node.version
+if (-not $NodeBin) {
+  $NodeBin = & (Join-Path $ScriptDir "fetch-node.ps1") -TargetTriple $Triple
+  if (-not $NodeBin) { throw "fetch-node.ps1 returned no node path." }
+}
+$NodeVersion = (& $NodeBin --version).Trim()
+if ($NodeVersion -ne "v$PinnedNode") {
+  throw "NodeBin $NodeBin is $NodeVersion; the orchestrator is built on the pinned v$PinnedNode (scripts/package/pinned-downloads.json). Unset NODE_BIN to use it."
+}
 
 Write-Host "==> Building orchestrator sidecar (Node SEA)"
 Write-Host "    node:   $NodeBin ($(& $NodeBin --version))"

@@ -1381,7 +1381,9 @@
       "alternatives": "Alternatives",
       "alternatives-title": "The line offers alternatives with a slash (e.g. \"thầy/cô\"); the voice would read both. Pick one.",
       "no-diacritics": "No diacritics",
-      "no-diacritics-title": "Several words with no Vietnamese diacritics — probably not Vietnamese. Edit the line."
+      "no-diacritics-title": "Several words with no Vietnamese diacritics — probably not Vietnamese. Edit the line.",
+      "wrong-name": "Wrong name",
+      "wrong-name-title": "A name is read character by character into something else for Vietnamese viewers (东洋 as \"Đông Dương\", which is Indochina). Use its established name, such as \"Nhật Bản\"."
     },
     "long-subtitle": "Long subtitle",
     "long-subtitle-title": "Exceeds 2 lines / ~84 chars",

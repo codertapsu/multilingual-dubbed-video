@@ -156,7 +156,7 @@ progress:
 | 2 | Extract Audio | Pulls the soundtrack out for transcription. |
 | 3 | Transcribe (Speech-to-Text) | Turns the spoken audio into timed text. |
 | 4 | Translate | Translates each line into the target language. |
-| 5 | Review & Refine Translation | An optional AI polish pass. It finishes instantly when you have not configured a refine engine. Lines that still fail the translation checks (Chinese letters or a pinyin name in a Vietnamese line, no tone marks, "anh/chị" alternatives) get one more repair here, with the words at fault named; see [Lines that still fail the checks](#lines-that-still-fail-the-checks). |
+| 5 | Review & Refine Translation | An optional AI polish pass. It finishes instantly when you have not configured a refine engine. Lines that still fail the translation checks (Chinese letters or a pinyin name in a Vietnamese line, no tone marks, "anh/chị" alternatives, a name read as something else) get one more repair here, with the words at fault named; see [Lines that still fail the checks](#lines-that-still-fail-the-checks). |
 | 6 | Synthesize Speech (Text-to-Speech) | Speaks the translated lines in the new voice. |
 | 7 | Align Timing | Stretches or compresses each line so it lands on the original timing, and flags lines that could not fit. |
 | 8 | Mix Audio | Mixes the new voice over the original background, the voice always on top (see [How loud the voice and the video are](#voice-and-loudness)). |
@@ -195,7 +195,9 @@ loudness. Videos dubbed before 0.23.1 get the new mix when you render them again
 Every translated line is checked for what a voice cannot say well: Chinese
 letters or a pinyin name left in a Vietnamese line ("Kunlun" where the voice
 needs "Côn Lôn"), a line with no tone marks, a "thầy/cô" that offers two words,
-an untranslated line. A failing line is repaired by the review model or the
+an untranslated line, and a name read character by character into something
+else for Vietnamese viewers (东洋, Japan, as "Đông Dương", which is Indochina;
+香江 as "Hương Giang" instead of Hồng Kông; 妈祖 as "Mã Tổ"). A failing line is repaired by the review model or the
 Gemma chat model during translation, and once more just before any voice is
 made, this time told exactly which words are wrong and how the character sheet
 writes the names in it. A line that still fails is voiced as it is and listed

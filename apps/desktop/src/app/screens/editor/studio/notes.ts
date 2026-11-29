@@ -57,6 +57,7 @@ const CHECK_LABELS: Readonly<Record<string, string>> = {
   pinyin: 'editor.quality.pinyin',
   alternatives: 'editor.quality.alternatives',
   'no-diacritics': 'editor.quality.no-diacritics',
+  'wrong-name': 'editor.quality.wrong-name',
 };
 
 /** The checks a "fails line checks: …" reason names (lineQuality.describeFlags' sentences). */
@@ -66,6 +67,7 @@ function failedChecks(reason: string): string[] {
   if (/characters (that are not Vietnamese|from a script)/i.test(reason)) out.push('wrong-script');
   if (/\bpinyin\b/i.test(reason)) out.push('pinyin');
   if (/\bno Vietnamese diacritics\b/i.test(reason)) out.push('no-diacritics');
+  if (/\bestablished Vietnamese name\b/i.test(reason)) out.push('wrong-name');
   if (/\balternatives with\b/i.test(reason)) out.push('alternatives');
   return out;
 }

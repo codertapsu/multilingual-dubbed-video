@@ -1381,7 +1381,9 @@
       "alternatives": "Nhiều phương án",
       "alternatives-title": "Câu này đưa ra nhiều phương án bằng dấu gạch chéo (ví dụ \"thầy/cô\"); giọng đọc sẽ đọc cả hai. Hãy chọn một.",
       "no-diacritics": "Thiếu dấu",
-      "no-diacritics-title": "Nhiều từ không có dấu tiếng Việt — có lẽ không phải tiếng Việt. Hãy sửa lại."
+      "no-diacritics-title": "Nhiều từ không có dấu tiếng Việt — có lẽ không phải tiếng Việt. Hãy sửa lại.",
+      "wrong-name": "Sai tên",
+      "wrong-name-title": "Tên này được đọc theo từng chữ Hán Việt nên người Việt hiểu sang nghĩa khác (东洋 thành \"Đông Dương\", tức bán đảo Đông Dương). Hãy dùng tên quen thuộc, ví dụ \"Nhật Bản\"."
     },
     "long-subtitle": "Phụ đề dài",
     "long-subtitle-title": "Vượt quá 2 dòng / khoảng 84 ký tự",

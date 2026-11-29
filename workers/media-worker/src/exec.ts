@@ -11,7 +11,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { accessSync, closeSync, constants as fsConstants, openSync, readSync } from 'node:fs';
+import { accessSync, closeSync, constants as fsConstants, openSync, promises as fsp, readSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import {
   AppErrorException,
@@ -19,6 +19,7 @@ import {
   type AppError,
   type ErrorCode,
 } from '@videodubber/shared';
+import { mapWithConcurrency } from './concurrency.js';
 
 /** Callback invoked for every stderr/stdout line while a process runs. */
 export type LogCallback = (line: string) => void;
@@ -291,24 +292,55 @@ export function runFfprobe(args: string[], opts: RunOptions = {}): Promise<RunRe
   return run(resolveFfprobeBinary(), forceWavInputs(args, opensAsWav), 'FFPROBE_NOT_FOUND', opts);
 }
 
+/** The error for an input that does not exist or cannot be read. */
+function unreadableInput(inputPath: string, err: unknown): AppErrorException {
+  return new AppErrorException({
+    code: 'UNSUPPORTED_MEDIA',
+    message: `Input file does not exist or is not readable: ${inputPath}`,
+    cause: err instanceof Error ? err.message : String(err),
+    remediation: 'Verify the file path is correct and that you have read permission.',
+    docsRef: DOCS_REF,
+  });
+}
+
 /**
  * Validate that an input file exists and is readable.
  * Throws an AppError (UNSUPPORTED_MEDIA) if not.
+ *
+ * Synchronous: this module runs inside the orchestrator, so on a busy hard
+ * disk each call holds the whole backend. Where it can wait, use
+ * {@link assertInputReadableAsync}, and {@link assertInputsReadable} for many.
  */
 export function assertInputReadable(inputPath: string): void {
   const abs = resolvePath(inputPath);
   try {
     accessSync(abs, fsConstants.R_OK);
   } catch (err) {
-    const cause = err instanceof Error ? err.message : String(err);
-    throw new AppErrorException({
-      code: 'UNSUPPORTED_MEDIA',
-      message: `Input file does not exist or is not readable: ${inputPath}`,
-      cause,
-      remediation: 'Verify the file path is correct and that you have read permission.',
-      docsRef: DOCS_REF,
-    });
+    throw unreadableInput(inputPath, err);
   }
+}
+
+/** {@link assertInputReadable} off the event loop. */
+export async function assertInputReadableAsync(inputPath: string): Promise<void> {
+  try {
+    await fsp.access(resolvePath(inputPath), fsConstants.R_OK);
+  } catch (err) {
+    throw unreadableInput(inputPath, err);
+  }
+}
+
+/** Files checked at once by {@link assertInputsReadable}. */
+const INPUT_CHECK_CONCURRENCY = 16;
+
+/**
+ * Every one of `inputPaths` exists and is readable, checked off the event
+ * loop, a few at a time. The voice timeline checked its 600-800 clips one
+ * accessSync after another in a single turn: on the user's hard disk, with
+ * its file cache squeezed by a 16 GB model, that froze the whole backend for
+ * 2.7-8.5 s at the start of every re-render's mix (2026-11-29).
+ */
+export async function assertInputsReadable(inputPaths: readonly string[]): Promise<void> {
+  await mapWithConcurrency(inputPaths, INPUT_CHECK_CONCURRENCY, (p) => assertInputReadableAsync(p));
 }
 
 /**

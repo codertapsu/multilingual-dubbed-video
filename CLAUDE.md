@@ -133,7 +133,9 @@ the series' voices went to the wrong people; `rebuild_parts` repairs such a part
 everything their result depends on and deleted once the step's result is written, so a finished
 step never gets its old checkpoint back. A dub the app died on is settled `paused` at the next start
 (`reconcileQueue`). The shell posted `/shutdown` long before the route existed: every Windows quit
-killed the dub mid-step.
+killed the dub mid-step. Then the close waited for the window's event streams, which hijack their
+reply, so every quit and update still ended in the shell's kill 8 s later, and the hook that stops
+the engines never ran. `forceCloseConnections: true` ends them (`shutdown.test.ts`).
 
 **The finished video is where the user chose: `projectOutputVideoPath(project)`** (shared
 `pipeline/output.ts`), never `paths.outputMp4`, for rendering it, checking it exists, and playing or
@@ -310,6 +312,22 @@ state under `VIDEODUBBER_DEV_HOME` (default `~/VideoDubber-dev`) so development 
 installed app's `~/VideoDubber`.
 
 ## Platform constraints that have caused shipped bugs
+
+**The backend's Node.js is pinned (`pinned-downloads.json` → `node`), never PATH's.** The orchestrator
+sidecar is a Node SEA, so the node that builds it is the backend's runtime. Windows builds took PATH's
+24.15.0. Its libuv (1.51.0) passed `RtlGetVersion` an `OSVERSIONINFOW` with no size on every TCP
+connect. Now and then Windows wrote past it onto the /GS cookie, and the backend died with a silent
+0xC0000409. Nothing was printed, and Windows kept no error report, because libuv sets
+`SEM_NOGPFAULTERRORBOX`. It happened three times in a day, each a few seconds into an engine start's
+health polling (libuv#5106, fixed in Node 24.16.0). `fetch-node.*` downloads the pin and checks it;
+`build-orchestrator.*` refuses any other version. Stay on 24.21.0 or later (`runtimePin.test.ts`).
+Only a debugger sees such a crash: attach one that leaves kill-on-exit off. ProcDump leaves it on, so
+ending ProcDump kills the backend.
+
+**The media worker runs inside the orchestrator: its file calls are the backend's.** Its atomic
+publish renamed each re-render over the previous one with `renameSync`. That takes 0.5–1.6 s per GB
+on the user's 2.5" hard disk, where the projects live, so the end of every render froze the whole
+backend for seconds. `atomic.ts` never touches the disk synchronously (`atomic.test.ts`).
 
 **Python must be 3.12, not ">= 3.12".** The bundled runtime is CPython 3.12.16 (`fetch-python` runs
 `uv python install 3.12`, so the patch version is whatever the pinned uv knows — bumping uv moves it;

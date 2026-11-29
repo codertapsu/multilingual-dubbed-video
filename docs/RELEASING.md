@@ -487,7 +487,7 @@ updater only moves forward); they stay put until a newer release is published.
 
 ## What can go wrong
 
-These four are the ones that have actually happened here. Each has a cheap guard.
+These are the ones that have actually happened here. Each has a cheap guard.
 
 **A stale sidecar ships without your change.** You skipped `--sidecars` for a change
 that lives in the orchestrator or a Python worker. The installer builds, signs,
@@ -496,6 +496,13 @@ in the pipeline notices, because every artifact is valid.
 → *Guard:* `--sidecars` unless the change is purely `src-tauri/src` or
 `apps/desktop/src`, and `strings` the bundled binary for a string your change
 introduced before notarizing (brotli caveat for UI changes above).
+
+**The backend runs on whatever Node built it.** The orchestrator sidecar is a Node
+SEA: until 0.23.2 the build took the node on PATH, and Windows shipped 24.15.0, whose
+libuv crashed the backend now and then with a silent 0xC0000409 on a TCP connect.
+→ *Guard:* `fetch-node.*` builds on the `node` pin in `pinned-downloads.json`, and
+`build-orchestrator.*` refuses any other version. Check the built sidecar's
+`GET /health`: its `node` must be that pin.
 
 **A half-done version bump uploads into the previous release.** Only some manifests
 were bumped, so the artifact filenames and the tag derived from

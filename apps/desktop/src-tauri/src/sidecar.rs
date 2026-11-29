@@ -159,7 +159,14 @@ impl SidecarManager {
             for child in &children {
                 signal_group_terminate(child.id());
             }
-            wait_for_children(&mut children, GROUP_STOP_TIMEOUT);
+            // Windows sends them nothing graceful (signal_group_terminate is
+            // empty there), so waiting only held every quit and update for the
+            // whole window before the kill below: "a backend worker did not
+            // stop within the graceful window" after each update (shell.log,
+            // 2026-11-27 to 2026-11-29).
+            if cfg!(unix) {
+                wait_for_children(&mut children, GROUP_STOP_TIMEOUT);
+            }
             for child in &mut children {
                 // Force-kill ONLY what we can still positively see running.
                 // A reaped pid is free for the kernel to reuse immediately, and

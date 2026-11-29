@@ -105,6 +105,17 @@ Anything that plays a clip must cut the same window: the timeline mix and the ed
 preview do. A clip played whole starts a lead-in late, and a botched one ("Thua": 12.3 s, the word
 in its first half second) plays its noise over the next lines.
 
+**The voice stays on top** (media-worker `mix.ts`, 2026-11-29: end users could not hear dubbed
+lines). The voice timeline is measured and leveled to `VOICE_REFERENCE_LUFS`, then evened out, then
+`ttsGainDb` trims it. The original goes down by a set depth over the dub's own windows
+(`pipeline/voiceWindows.ts`): −20 dB under the original's dialogue, −10 dB under separated music.
+Never key the ducking on the voice's level: a voice-keyed compressor left quiet lines over loud
+scenes 1–4 LU above the original's own dialogue. The program is then raised to
+`outputLoudnessLufs(settings.outputLoudness)` (−14 by default) with a limiter
+(`alimiter ... latency=1`: no shift against the picture). The old mix ended at −16 LUFS whatever
+the voice gain, so +8 dB only moved the voice against the original. Changing the mix bumps
+`mixFingerprint`'s version, so old dubs remix at their next Render again.
+
 **Every subtitle file goes through `displayCuesFor`** (`workspace/subtitleTiming.ts` → shared
 `planDisplayCues`): sorted, held to ≤17 cps and ≥1 s, capped at 7 s, kept up until the line's dub
 voice ends, merged within a synthesis group rather than flashed. Never write

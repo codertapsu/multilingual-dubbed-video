@@ -1322,6 +1322,8 @@
     "max-speed": "Max speech speed",
     "time-stretch": "Time-stretch",
     "tts-gain": "TTS gain",
+    "output-loudness": "Loudness of the finished video",
+    "output-loudness-hint": "The whole video is brought to this loudness, the voice always well above the original. Standard suits YouTube, which turns louder videos down; Louder helps on phones when the videos around it are loud.",
     "subtitles-render": "Subtitles & render",
     "subtitles": "Subtitles",
     "subtitle-position": "Subtitle position",
@@ -1664,6 +1666,8 @@
     "remove": "Remove it completely",
     "remove-hint": "Only the dubbed voice is heard. Original speech, music and effects are all muted.",
     "duck-level": "Background volume while the dub speaks",
+    "output-loudness": "Loudness of the finished video",
+    "output-loudness-hint": "The whole video is brought to this loudness, the voice always well above the original. Standard suits YouTube, which turns louder videos down; Louder helps on phones when the videos around it are loud.",
     "timing": "Timing accuracy",
     "forced-alignment": "Word-accurate timing (forced alignment)",
     "forced-alignment-hint": "Tightens subtitle/dub sync to ~50 ms using the “Forced alignment + diarization” engine.",
@@ -1936,6 +1940,11 @@
       "standard": "Standard (−12 dB)",
       "strong": "Strong (−18 dB)",
       "very-strong": "Very strong (−24 dB)"
+    },
+    "loudness": {
+      "standard": "Standard (−14 LUFS: YouTube, TikTok, Facebook)",
+      "louder": "Louder (−11 LUFS: for phones, beside loud videos)",
+      "quieter": "Quieter (−16 LUFS: as before 0.23.1)"
     },
     "speed": {
       "1-3": "1.3× — most natural",

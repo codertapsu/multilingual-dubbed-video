@@ -23,6 +23,7 @@ export type {
   SubtitleExportMode,
   ProcessingMode,
   OriginalAudioMode,
+  OutputLoudness,
   RenderQuality,
   TimeStretchEngine,
   SpeakerVoiceAssignment,

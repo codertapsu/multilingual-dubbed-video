@@ -17,6 +17,7 @@ import { libraryEngineFor, voiceOptions } from '../../../shared/voice-library/vo
 import { PIPELINE_STEP_LABELS, PROCESSING_MODE_LABELS, SUBTITLE_EXPORT_MODE_LABELS, ALL_SUBTITLE_EXPORT_MODES } from '../../../core/util/format';
 import {
   DUCKING_OPTIONS,
+  OUTPUT_LOUDNESS_OPTIONS,
   earliestStepForChanges,
   ORIGINAL_AUDIO_MODE_LABELS,
   REDUB_STAGES,
@@ -291,6 +292,7 @@ export class ProjectPanelComponent implements OnInit, OnDestroy {
   protected readonly subtitleLabels = SUBTITLE_EXPORT_MODE_LABELS;
   protected readonly processingLabels = PROCESSING_MODE_LABELS;
   protected readonly duckingOptions = DUCKING_OPTIONS;
+  protected readonly loudnessOptions = OUTPUT_LOUDNESS_OPTIONS;
   protected readonly speedOptions = SPEED_OPTIONS;
   protected readonly renderQualities: readonly RenderQuality[] = ['auto', 'quality', 'fast'];
   protected readonly subtitlePositions = SUBTITLE_POSITIONS;

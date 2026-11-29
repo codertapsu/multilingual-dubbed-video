@@ -303,6 +303,7 @@ const EDITABLE_SETTING_KEYS = [
   'duckingLevelDb',
   'originalAudioMode',
   'ttsGainDb',
+  'outputLoudness',
   'maxSpeedRatio',
   'allowedOverflowMs',
   'autoFitOverflow',

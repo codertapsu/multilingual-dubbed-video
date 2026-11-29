@@ -19,11 +19,15 @@ import {
   buildMixArgs,
   buildMixFilterComplex,
   duckAndMix,
+  duckByWindows,
   graphFromFile,
+  levelingOf,
   loudnormMeasurementsUsable,
   MAX_INLINE_GRAPH_CHARS,
+  parseIntegratedLufs,
   parseLoudnormJson,
   songGateExpr,
+  VOICE_COMPRESSOR,
   type DuckAndMixInput,
   type LoudnormMeasurements,
 } from './mix.js';
@@ -167,6 +171,64 @@ describe('song windows: the original as it is', () => {
   });
 });
 
+// End users could not hear dubbed lines (2026-11-29): the original went down
+// under a line by as much as the line was loud, so a quiet line over a loud
+// scene stood 1-4 LU above the original's own dialogue. Measured on three
+// series with ffmpeg 8.1.1 while writing this: over the lines' own windows,
+// 20 dB down, the quietest line stands 13-18 LU above it.
+describe('the voice on top: leveled, and the original down over its windows', () => {
+  const base: DuckAndMixInput = {
+    originalAudio: 'orig.wav',
+    ttsTimeline: 'tts.wav',
+    output: 'out.wav',
+    duckingLevelDb: -12,
+    ttsGainDb: 0,
+    includeBackground: true,
+    duck: true,
+  };
+  const lines = [
+    { startMs: 1000, endMs: 2500 },
+    { startMs: 4000, endMs: 6000 },
+  ];
+
+  it('lowers the original by a set depth over the voice windows, eased in and out', () => {
+    expect(duckByWindows(-20, lines)).toBe(
+      "volume='1-0.9*min(1,clip(min(t-0.85,2.65-t)/0.15,0,1)+clip(min(t-3.85,6.15-t)/0.15,0,1))':eval=frame",
+    );
+    const fc = buildMixFilterComplex({ ...base, voiceWindows: lines });
+    expect(fc).toContain("[orig]volume=-12dB,volume='1-0.9*min(1,");
+    // No voice-keyed compressor beside it.
+    expect(fc).not.toContain('sidechaincompress');
+    // A light dip under the music and effects (replace-vocals).
+    expect(buildMixFilterComplex({ ...base, duckingLevelDb: 0, duckDepthDb: -10, voiceWindows: lines })).toContain("[orig]volume=0dB,volume='1-0.683772*");
+  });
+
+  it('keeps the song windows at full level and the voice windows down, in one bed', () => {
+    const fc = buildMixFilterComplex({ ...base, voiceWindows: lines, keepOriginal: [{ startMs: 8000, endMs: 9000 }] });
+    expect(fc).toContain("[orig]volume='0.251189+0.748811*min(1,clip(min(t-7.75,9.25-t)/0.25,0,1))':eval=frame,volume='1-0.9*");
+  });
+
+  it('a dub with no voice window lowers nothing; one without windows keeps the compressor it had', () => {
+    expect(buildMixFilterComplex({ ...base, voiceWindows: [] })).toContain('[orig]volume=-12dB[bg]');
+    expect(buildMixFilterComplex(base)).toContain('sidechaincompress=threshold=0.05');
+  });
+
+  it('levels the voice before the user\'s own gain, and evens it out', () => {
+    const fc = buildMixFilterComplex({ ...base, voiceLevelingDb: 2.2, ttsGainDb: 3, voiceWindows: lines });
+    expect(fc).toContain(`[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=2.2dB,${VOICE_COMPRESSOR},volume=3dB[tts]`);
+    expect(buildMixFilterComplex(base)).not.toContain('acompressor');
+  });
+
+  it('reads the integrated loudness from ebur128, and levels toward the reference within bounds', () => {
+    expect(parseIntegratedLufs('[Parsed_ebur128_0] Summary:\n\n  Integrated loudness:\n    I:         -20.2 LUFS\n    Threshold: -30.6 LUFS\n')).toBe(-20.2);
+    expect(parseIntegratedLufs('    I:         -inf LUFS\n')).toBeUndefined();
+    expect(parseIntegratedLufs('no summary')).toBeUndefined();
+    expect(levelingOf(-20.2)).toEqual({ voiceLevelingDb: 2.2 });
+    expect(levelingOf(-60)).toEqual({ voiceLevelingDb: 18 });
+    expect(levelingOf(undefined)).toEqual({});
+  });
+});
+
 describe('duckAndMix two-pass loudnorm + silent fallback', () => {
   // duckAndMix writes through writeAtomically (ffmpeg -> `<dest>.partial.wav`,
   // renamed on success), so the fake ffmpeg has to actually produce the file it
@@ -200,15 +262,23 @@ describe('duckAndMix two-pass loudnorm + silent fallback', () => {
     return { stdout: '', stderr, exitCode: 0 };
   };
 
-  it('applies the measured second pass when the program loudness is usable', async () => {
-    runFfmpegMock.mockImplementation(
-      fakeFfmpeg(
-        JSON.stringify({ input_i: '-18', input_tp: '-2', input_lra: '7', input_thresh: '-28', target_offset: '0.5' }),
-      ) as never,
-    );
+  it('levels the voice it measured, then raises the measured program to its target, peaks limited', async () => {
+    runFfmpegMock.mockImplementation((async (args: string[]) => {
+      const out = args[args.length - 1] ?? '';
+      if (out.endsWith('.wav')) writeFileSync(out, 'RIFF', 'utf8');
+      // The voice timeline alone: ebur128's summary.
+      if (args.includes('ebur128=framelog=quiet')) return { stdout: '', stderr: 'Summary:\n  Integrated loudness:\n    I:         -22.5 LUFS\n', exitCode: 0 };
+      return { stdout: '', stderr: JSON.stringify({ input_i: '-18', input_tp: '-2', input_lra: '7', input_thresh: '-28', target_offset: '0.5' }), exitCode: 0 };
+    }) as never);
     await duckAndMix(base);
-    expect(runFfmpegMock).toHaveBeenCalledTimes(2); // measure + apply
-    expect(runFfmpegMock.mock.calls[1]![0].join(' ')).toContain('measured_I=-18');
+    expect(runFfmpegMock).toHaveBeenCalledTimes(3); // the voice, the program, the mix
+    const [measureVoice, measureMix, apply] = runFfmpegMock.mock.calls.map((c) => c[0].join(' '));
+    expect(measureVoice).toContain('-i tts.wav -af ebur128=framelog=quiet');
+    // -22.5 LUFS to the -18 reference: +4.5 dB, then evened out, in both passes.
+    expect(measureMix).toContain('volume=4.5dB,acompressor=');
+    expect(apply).toContain('volume=4.5dB,acompressor=');
+    expect(apply).toContain('[tts]volume=4.00dB,alimiter=limit=0.841395:attack=5:release=50:level=0:latency=1[out]');
+    expect(apply).not.toContain('loudnorm');
   });
 
   it('falls back to single-pass (no measured values) when the program is silent', async () => {
@@ -217,11 +287,13 @@ describe('duckAndMix two-pass loudnorm + silent fallback', () => {
       fakeFfmpeg('{ "input_i":"-inf","input_tp":"-inf","input_lra":"0.00","input_thresh":"-70.00","target_offset":"inf" }') as never,
     );
     await duckAndMix(base);
-    expect(runFfmpegMock).toHaveBeenCalledTimes(2);
-    expect(runFfmpegMock.mock.calls[0]![0]).toContain('-f'); // pass 1 = `-f null` measure
-    const apply = runFfmpegMock.mock.calls[1]![0].join(' ');
-    expect(apply).toContain('loudnorm'); // single-pass dynamic loudnorm
-    expect(apply).not.toContain('measured_I'); // NOT the two-pass apply
+    expect(runFfmpegMock).toHaveBeenCalledTimes(3);
+    expect(runFfmpegMock.mock.calls[1]![0]).toContain('-f'); // pass 1 = `-f null` measure
+    const apply = runFfmpegMock.mock.calls[2]![0].join(' ');
+    expect(apply).toContain('loudnorm=I=-14'); // single-pass dynamic loudnorm, at the target
+    expect(apply).not.toContain('alimiter'); // NOT the two-pass apply
+    // An unmeasured voice is mixed as it is.
+    expect(apply).not.toContain('acompressor');
   });
 
   it('writes to <dest>.partial.wav and leaves nothing behind when ffmpeg fails', async () => {
@@ -240,7 +312,8 @@ describe('duckAndMix two-pass loudnorm + silent fallback', () => {
     await expect(duckAndMix({ ...base, output: dest, twoPassLoudnorm: false })).rejects.toThrow(
       'ffmpeg exited with code 255',
     );
-    expect(seen).toEqual([join(dir, 'fails.partial.wav')]);
+    // The voice's measure failing only leaves it unleveled; the mix's own write is the partial.
+    expect(seen.filter((out) => out !== 'NUL' && out !== '/dev/null')).toEqual([join(dir, 'fails.partial.wav')]);
     expect(existsSync(dest)).toBe(false);
     expect(existsSync(join(dir, 'fails.partial.wav'))).toBe(false);
   });

@@ -22,8 +22,13 @@ import type { AlignedSegment, ProjectSettings } from '@videodubber/shared';
 
 import { writeJsonAtomic } from '../workspace/projectStore.js';
 
-/** Bumped when the fingerprint's contents change, so old records read as stale. */
-const FINGERPRINT_VERSION = 1;
+/**
+ * Bumped when the fingerprint's contents change, so old records read as
+ * stale. 2: the mix itself changed (2026-11-29: the voice leveled, the
+ * original down over every line, the program at its loudness target), so a
+ * mix made before is made again at the next Render again, louder.
+ */
+const FINGERPRINT_VERSION = 2;
 
 /** The settings the mix step reads (stepAudioMix). */
 export const MIX_SETTING_KEYS = [
@@ -32,6 +37,7 @@ export const MIX_SETTING_KEYS = [
   'duckOriginalAudio',
   'duckingLevelDb',
   'ttsGainDb',
+  'outputLoudness',
   'roomTone',
   'timeStretchEngine',
 ] as const satisfies readonly (keyof ProjectSettings)[];

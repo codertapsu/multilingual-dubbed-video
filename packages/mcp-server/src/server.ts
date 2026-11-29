@@ -123,6 +123,7 @@ const SETTING_STEP: Partial<Record<keyof ProjectSettings, PipelineStepId>> = {
   duckingLevelDb: 'audio-mix',
   originalAudioMode: 'audio-mix',
   ttsGainDb: 'audio-mix',
+  outputLoudness: 'audio-mix',
   roomTone: 'audio-mix',
   branding: 'audio-mix',
   useSourceSubtitles: 'stt',
@@ -170,8 +171,21 @@ const editableSettings = z
         'Stop before any voice is made when lines still fail the translation checks after the two automatic repairs (Chinese letters or a pinyin name in a Vietnamese line, no diacritics, "/" alternatives, untranslated). get_project then names them; fix them with set_translations and start_dubbing. Off by default: they are voiced, and named in a lines-flagged warning.',
       ),
     originalAudioMode: z.enum(['keep', 'remove', 'replace-vocals']).describe('What happens to the original soundtrack.'),
-    duckingLevelDb: z.number().describe('How much the original audio is lowered under the dub, in dB (e.g. -12).'),
-    ttsGainDb: z.number().describe('Dub voice gain in dB.'),
+    duckingLevelDb: z
+      .number()
+      .describe(
+        'How much the original audio is lowered all the time with the original kept, in dB (e.g. -12). Over every dub line it goes 20 dB further down (replace-vocals: the music and effects dip 10 dB under each line), whatever the line\'s level.',
+      ),
+    ttsGainDb: z
+      .number()
+      .describe(
+        'Dub voice gain in dB, after the mix has leveled every voice to the same reference: 0 is the standard balance, with the voice well above the original; a positive value puts it further above. It does not make the video louder: that is outputLoudness.',
+      ),
+    outputLoudness: z
+      .enum(['standard', 'louder', 'quieter'])
+      .describe(
+        'How loud the finished video is: standard -14 LUFS (YouTube\'s reference, the default), louder -11 LUFS (phones, feeds of loud videos), quieter -16 LUFS (the level before 0.23.1). Takes effect at the mix: redo from audio-mix.',
+      ),
     maxSpeedRatio: z.number().min(1).max(2).describe('Fastest the dub may be sped up to fit its slot (e.g. 1.6).'),
     allowedOverflowMs: z.number().min(0).describe('How far a line may run past its slot, in ms.'),
     autoFitOverflow: z.boolean().describe('Automatically shorten lines that still do not fit (LLM translators only).'),

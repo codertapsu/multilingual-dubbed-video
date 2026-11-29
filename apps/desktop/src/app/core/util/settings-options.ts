@@ -9,6 +9,7 @@
  */
 import type {
   OriginalAudioMode,
+  OutputLoudness,
   PipelineStepId,
   ProjectSettings,
   RenderQuality,
@@ -39,6 +40,16 @@ export const DUCKING_OPTIONS: ReadonlyArray<{ value: number; label: string }> = 
   { value: -12, label: 'opt.ducking.standard' },
   { value: -18, label: 'opt.ducking.strong' },
   { value: -24, label: 'opt.ducking.very-strong' },
+];
+
+/**
+ * How loud the finished video is (ProjectSettings.outputLoudness), the
+ * default first. The editor and New project offer the same three.
+ */
+export const OUTPUT_LOUDNESS_OPTIONS: ReadonlyArray<{ value: OutputLoudness; label: string }> = [
+  { value: 'standard', label: 'opt.loudness.standard' },
+  { value: 'louder', label: 'opt.loudness.louder' },
+  { value: 'quieter', label: 'opt.loudness.quieter' },
 ];
 
 /** Max speech-speed presets (mirrors the wizard's `speedOptions`). */
@@ -119,6 +130,7 @@ export const SETTING_AFFECTS_STEP: Partial<Record<keyof ProjectSettings, Pipelin
   originalAudioMode: 'audio-mix',
   roomTone: 'audio-mix',
   ttsGainDb: 'audio-mix',
+  outputLoudness: 'audio-mix',
   renderQuality: 'render',
   subtitleExportMode: 'render',
   burnSubtitleStyle: 'render',

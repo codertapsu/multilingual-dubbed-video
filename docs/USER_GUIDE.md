@@ -159,12 +159,34 @@ progress:
 | 5 | Review & Refine Translation | An optional AI polish pass. It finishes instantly when you have not configured a refine engine. Lines that still fail the translation checks (Chinese letters or a pinyin name in a Vietnamese line, no tone marks, "anh/chị" alternatives) get one more repair here, with the words at fault named; see [Lines that still fail the checks](#lines-that-still-fail-the-checks). |
 | 6 | Synthesize Speech (Text-to-Speech) | Speaks the translated lines in the new voice. |
 | 7 | Align Timing | Stretches or compresses each line so it lands on the original timing, and flags lines that could not fit. |
-| 8 | Mix Audio | Mixes the new voice over the original background, optionally ducking it. |
+| 8 | Mix Audio | Mixes the new voice over the original background, the voice always on top (see [How loud the voice and the video are](#voice-and-loudness)). |
 | 9 | Render Final Video | Produces the finished file, burning in subtitles if you chose that. |
 
 You can **retry a single step** — retrying re-runs that step and everything
 after it, and skips the steps whose output already exists. That is why
 re-running a project is much faster than the first run.
+
+<a id="voice-and-loudness"></a>
+
+### How loud the voice and the video are
+
+The dubbed voice is mixed so that it can always be heard:
+
+- Every voice is brought to the same level first, whichever engine or voice
+  spoke it, and evened out so its quiet words are not lost.
+- With the original kept, the original is turned down a little all the time
+  (*Background volume while the dub speaks*), and much further (20 dB more) over
+  every dubbed line. That covers a short or quiet line over a loud scene and the
+  pauses inside a line. With the voices replaced, the music and effects play at
+  full level between lines and dip under each line.
+- The finished video is then brought to one loudness: **Loudness of the
+  finished video**, in New project and in the editor. **Standard** (−14 LUFS)
+  suits YouTube, TikTok and Facebook. **Louder** (−11 LUFS) helps on phones
+  when the videos around it are loud. **Quieter** (−16 LUFS) is the level
+  before 0.23.1.
+
+The voice gain setting moves the voice against the original, not the video's
+loudness. Videos dubbed before 0.23.1 get the new mix when you render them again.
 
 <a id="lines-that-still-fail-the-checks"></a>
 

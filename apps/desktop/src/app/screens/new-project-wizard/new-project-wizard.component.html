@@ -425,6 +425,20 @@
                   </select>
                 </div>
               }
+              <div class="field">
+                <label for="outputLoudness">{{ 'wizard.output-loudness' | translate }}</label>
+                <select
+                  id="outputLoudness"
+                  name="outputLoudness"
+                  [ngModel]="settings().outputLoudness ?? 'standard'"
+                  (ngModelChange)="setOutputLoudness($event)"
+                >
+                  @for (opt of loudnessOptions; track opt.value) {
+                    <option [value]="opt.value">{{ opt.label | translate }}</option>
+                  }
+                </select>
+                <p class="hint">{{ 'wizard.output-loudness-hint' | translate }}</p>
+              </div>
             </fieldset>
 
             <fieldset>

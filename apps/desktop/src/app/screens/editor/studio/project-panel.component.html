@@ -322,6 +322,19 @@
             </select>
           </label>
           <label class="setting-row">
+            <span class="label">{{ 'editor.output-loudness' | translate }}</span>
+            <select
+              [ngModel]="s.outputLoudness ?? 'standard'"
+              (ngModelChange)="onSettingChange('outputLoudness', $event)"
+              [disabled]="redubbing()"
+            >
+              @for (o of loudnessOptions; track o.value) {
+                <option [value]="o.value">{{ o.label | translate }}</option>
+              }
+            </select>
+          </label>
+          <p class="hint">{{ 'editor.output-loudness-hint' | translate }}</p>
+          <label class="setting-row">
             <span class="label">{{ 'editor.max-speed' | translate }}</span>
             <select
               [ngModel]="s.maxSpeedRatio"

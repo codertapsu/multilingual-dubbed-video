@@ -38,6 +38,17 @@ export type ProcessingMode = 'local' | 'cloud-enhanced';
  */
 export type OriginalAudioMode = 'keep' | 'remove' | 'replace-vocals';
 
+/** How loud the finished video is: see ProjectSettings.outputLoudness. */
+export type OutputLoudness = 'standard' | 'louder' | 'quieter';
+
+/** The integrated loudness (LUFS) of each OutputLoudness. */
+export const OUTPUT_LOUDNESS_LUFS: Readonly<Record<OutputLoudness, number>> = { standard: -14, louder: -11, quieter: -16 };
+
+/** A project's loudness target in LUFS (standard when unset or unknown). */
+export function outputLoudnessLufs(setting: OutputLoudness | undefined): number {
+  return (setting !== undefined ? OUTPUT_LOUDNESS_LUFS[setting] : undefined) ?? OUTPUT_LOUDNESS_LUFS.standard;
+}
+
 /**
  * Final-render encode quality / speed trade-off. Only matters when the video is
  * re-encoded, i.e. for burned-in subtitles (every other mode copies the stream):
@@ -206,8 +217,21 @@ export interface ProjectSettings {
    * back-compat and derived from this). Defaults to `keep`.
    */
   originalAudioMode?: OriginalAudioMode;
-  /** Gain applied to the synthesized TTS track in decibels. */
+  /**
+   * Gain applied to the synthesized voice in decibels, after the mix has
+   * leveled every voice to the same reference: 0 is the standard balance (the
+   * voice well above the original), above it the voice stands further out.
+   * It moves the voice against the original, not the video's loudness (that
+   * is `outputLoudness`).
+   */
   ttsGainDb: number;
+  /**
+   * How loud the finished video is (OUTPUT_LOUDNESS_LUFS): `standard`, -14
+   * LUFS, YouTube's reference (the default); `louder`, -11, for phones and
+   * feeds where the other videos are loud; `quieter`, -16, the level before
+   * 0.23.1. Absent = standard.
+   */
+  outputLoudness?: OutputLoudness;
   /** Maximum allowed time-stretch ratio for fitting TTS to a window. */
   maxSpeedRatio: number;
   /** Allowed overflow past a segment window before it is flagged, in ms. */

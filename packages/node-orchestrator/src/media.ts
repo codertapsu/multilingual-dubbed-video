@@ -108,6 +108,16 @@ export interface DuckAndMixInput {
   keepOriginal?: { startMs: number; endMs: number }[];
   /** The separated vocal stem, restored inside `keepOriginal` (replace-vocals mixes the M&E bed). */
   originalVocals?: string;
+  /**
+   * Where the dub's voice plays (pipeline/voiceWindows.ts): with `duck`, the
+   * original goes down by `duckDepthDb` over each window, whatever the line's
+   * level (media-worker mix.ts).
+   */
+  voiceWindows?: { startMs: number; endMs: number }[];
+  /** How far the original goes down over the voice windows (negative dB). */
+  duckDepthDb?: number;
+  /** The program's integrated loudness (LUFS): the project's outputLoudness. */
+  targetLufs?: number;
 }
 
 /**

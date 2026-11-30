@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptSegment, TranscriptWord } from '@videodubber/shared';
-import { anchorSegmentsToSpeech, needsSpeechMap } from './segmentTiming.js';
+import { anchorSegmentsToSpeech, indexRegions, needsSpeechMap, regionsIn } from './segmentTiming.js';
 
 const w = (word: string, startMs: number, endMs: number): TranscriptWord => ({ word, startMs, endMs });
 const seg = (id: string, startMs: number, endMs: number, sourceText: string, words?: TranscriptWord[]): TranscriptSegment => ({
@@ -161,6 +161,47 @@ describe('anchorSegmentsToSpeech', () => {
     expect(out!.startMs).toBeGreaterThanOrEqual(5000);
     expect(out!.endMs).toBeLessThanOrEqual(9000);
     expect(out!.endMs - out!.startMs).toBeGreaterThanOrEqual(300);
+  });
+});
+
+describe('the speech map index', () => {
+  it('finds exactly the regions a span overlaps, overlapping regions included', () => {
+    // Random maps against reading the whole map, as every line used to.
+    let seed = 7;
+    const rand = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    for (let round = 0; round < 50; round++) {
+      const regions = Array.from({ length: 60 }, () => {
+        const startMs = rand(100_000);
+        return { startMs, endMs: startMs + 1 + rand(round % 2 ? 900 : 9_000) };
+      });
+      const index = indexRegions(regions);
+      for (let q = 0; q < 40; q++) {
+        const startMs = rand(101_000) - 500;
+        const endMs = startMs + rand(12_000);
+        const naive = [...regions].sort((a, b) => a.startMs - b.startMs).filter((r) => r.endMs > startMs && r.startMs < endMs);
+        expect(regionsIn(index, startMs, endMs)).toEqual(naive);
+      }
+    }
+  });
+
+  it('times a 27.8-hour transcript without reading the map once per line (Xuyên Không, 2026-11-30)', () => {
+    // 46,202 lines without words over 30,461 regions took 8 s in one turn.
+    const regions = Array.from({ length: 66_000 }, (_, i) => ({ startMs: i * 2_000, endMs: i * 2_000 + 1_200 }));
+    const lines: TranscriptSegment[] = Array.from({ length: 60_000 }, (_, i) => ({
+      id: `seg_${i}`,
+      index: i,
+      startMs: i * 2_200,
+      endMs: i * 2_200 + 2_000,
+      sourceText: '你们真是不懂礼貌',
+    }));
+    const t0 = performance.now();
+    const { segments } = anchorSegmentsToSpeech(lines, { regions, sourceLanguage: 'zh' });
+    expect(segments.length).toBe(60_000);
+    // ~0.2 s now, ~15 s when every line read the whole map: the bound only catches that.
+    expect(performance.now() - t0).toBeLessThan(3_000);
   });
 });
 

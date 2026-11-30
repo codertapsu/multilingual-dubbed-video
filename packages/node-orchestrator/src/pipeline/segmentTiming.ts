@@ -114,16 +114,57 @@ function endsSentence(words: readonly TranscriptWord[]): boolean {
   return /[.!?。！？…]["'”’」』)）]*$/u.test(words.at(-1)!.word.trim());
 }
 
+/**
+ * The speech map sorted by start, with the running maximum of the regions'
+ * ends, so each line finds its own regions by binary search. Every line used
+ * to read the map from its start: on Xuyên Không (46,202 lines without word
+ * timings, 30,461 regions) that took 8 s in one turn of the backend, which
+ * stopped answering for 10 s at the end of its speech-to-text step
+ * (2026-11-30). The running maximum keeps the search right even if regions
+ * overlap.
+ */
+export interface RegionIndex {
+  regions: readonly SpeechRegion[];
+  maxEnd: readonly number[];
+}
+
+export function indexRegions(regions: readonly SpeechRegion[]): RegionIndex {
+  const sorted = [...regions].sort((a, b) => a.startMs - b.startMs);
+  const maxEnd: number[] = [];
+  let top = Number.NEGATIVE_INFINITY;
+  for (const r of sorted) {
+    top = Math.max(top, r.endMs);
+    maxEnd.push(top);
+  }
+  return { regions: sorted, maxEnd };
+}
+
+/** The regions that overlap [startMs, endMs), in order. Pure. */
+export function regionsIn(index: RegionIndex, startMs: number, endMs: number): SpeechRegion[] {
+  const { regions, maxEnd } = index;
+  // The first region whose running end passes startMs: none before it overlaps.
+  let lo = 0;
+  let hi = regions.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (maxEnd[mid]! > startMs) hi = mid;
+    else lo = mid + 1;
+  }
+  const out: SpeechRegion[] = [];
+  for (let i = lo; i < regions.length; i++) {
+    const r = regions[i]!;
+    if (r.startMs >= endMs) break; // sorted by start
+    if (r.endMs > startMs) out.push(r);
+  }
+  return out;
+}
+
 /** Share of [startMs, endMs] the speech map marks as speech (0..1). */
-function speechShare(startMs: number, endMs: number, regions: readonly SpeechRegion[]): number {
+function speechShare(startMs: number, endMs: number, index: RegionIndex): number {
   const span = endMs - startMs;
   if (span <= 0) return 0;
   let covered = 0;
-  for (const r of regions) {
-    if (r.startMs >= endMs) break; // sorted by start
-    if (r.endMs <= startMs) continue;
-    covered += Math.min(r.endMs, endMs) - Math.max(r.startMs, startMs);
-  }
+  for (const r of regionsIn(index, startMs, endMs)) covered += Math.min(r.endMs, endMs) - Math.max(r.startMs, startMs);
   return covered / span;
 }
 
@@ -168,7 +209,7 @@ function placeAfter(words: readonly TranscriptWord[], startMs: number): Transcri
  * long pause is taken as misplaced — the audit found no real exception, while
  * leaving it costs a line voiced up to 46 s early.
  */
-function wordClusters(words: TranscriptWord[], regions: readonly SpeechRegion[] | undefined): TranscriptWord[][] {
+function wordClusters(words: TranscriptWord[], regions: RegionIndex | undefined): TranscriptWord[][] {
   const clusters: TranscriptWord[][] = [];
   for (const w of words) {
     const last = clusters.at(-1);
@@ -224,10 +265,11 @@ function wordClusters(words: TranscriptWord[], regions: readonly SpeechRegion[] 
 }
 
 /** For a line without words: the span the speech map says it is spoken in. */
-function spanFromRegions(seg: TranscriptSegment, regions: readonly SpeechRegion[], language: string): [number, number] | undefined {
-  const inside = regions
-    .filter((r) => r.endMs > seg.startMs && r.startMs < seg.endMs)
-    .map((r) => ({ startMs: Math.max(r.startMs, seg.startMs), endMs: Math.min(r.endMs, seg.endMs) }));
+function spanFromRegions(seg: TranscriptSegment, regions: RegionIndex, language: string): [number, number] | undefined {
+  const inside = regionsIn(regions, seg.startMs, seg.endMs).map((r) => ({
+    startMs: Math.max(r.startMs, seg.startMs),
+    endMs: Math.min(r.endMs, seg.endMs),
+  }));
   if (inside.length === 0) return undefined; // the map heard no speech in this line
   // Runs of speech separated by a long pause; the line's END is trustworthy in
   // both engines' failure mode, so start from the last run and walk back only
@@ -259,7 +301,7 @@ function spanFromRegions(seg: TranscriptSegment, regions: readonly SpeechRegion[
  */
 function spanWithoutWords(
   seg: TranscriptSegment,
-  regions: readonly SpeechRegion[],
+  regions: RegionIndex,
   language: string,
 ): [number, number] | undefined {
   const need = needMs(seg.sourceText, language);
@@ -299,8 +341,7 @@ export function anchorSegmentsToSpeech(
   opts: AnchorOptions = {},
 ): { segments: TranscriptSegment[]; report: AnchorReport } {
   const language = opts.sourceLanguage ?? '';
-  const regions =
-    opts.regions && opts.regions.length > 0 ? [...opts.regions].sort((a, b) => a.startMs - b.startMs) : undefined;
+  const regions = opts.regions && opts.regions.length > 0 ? indexRegions(opts.regions) : undefined;
   const report: AnchorReport = { moved: 0, split: 0, maxShiftMs: 0, byWords: 0, bySpeechMap: 0 };
   const out: TranscriptSegment[] = [];
 

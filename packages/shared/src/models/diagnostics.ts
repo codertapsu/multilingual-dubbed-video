@@ -96,6 +96,8 @@ export type ProjectWarningCode =
   | 'burned-in-fallback'
   /** The video's own subtitles are the transcript, and speech-to-text heard the stretches with speech they leave without a line. */
   | 'burned-in-gaps'
+  /** Where speech is in the audio could not be measured: the checks or the gap filling that need it were skipped. */
+  | 'speech-map-failed'
   /** An advert tail: from a time to the end the same banner stays on the picture; speech-to-text (and a series) stopped there. */
   | 'ad-tail'
   /** Anything else worth knowing (the message says what). */

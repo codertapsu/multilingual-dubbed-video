@@ -2683,6 +2683,8 @@
     "burned-in-failed": "The video's own subtitles could not be its transcript: reading them failed ({{reason}}). Speech-to-text transcribed it instead.",
     "burned-in-unreadable": "The video's own subtitles could not be its transcript: only {{count}} of the {{total}} subtitles could be read. Speech-to-text transcribed it instead.",
     "burned-in-gaps": "The video's own subtitles left {{stretches}} stretch(es) with speech and no subtitle ({{minutes}} min): speech-to-text transcribed {{lines}} line(s) there. Names in them may be misheard: look them over.",
+    "speech-map-failed-gaps": "Where speech is in the audio could not be measured ({{reason}}), so the stretches the video's own subtitles leave without a line were not transcribed. Run speech-to-text again, or transcribe those stretches again by hand.",
+    "speech-map-failed-checks": "Where speech is in the audio could not be measured, so the speech-to-text checks that need it (lines written over silence) were skipped.",
     "ad-tail": "From {{from}} to the end ({{end}}) the same advert banner stays on the picture: speech-to-text stopped there, so the advert is not dubbed. To dub the whole video, turn off “Stop where an advert tail begins” and redo from speech-to-text.",
     "ad-tail-series": "From {{from}} to the end ({{end}}) the same advert banner stays on the picture: speech-to-text stopped there and the series ends there, so the advert is not dubbed. To dub the whole video, turn off “Stop where an advert tail begins” and redo the series from speech-to-text."
   },

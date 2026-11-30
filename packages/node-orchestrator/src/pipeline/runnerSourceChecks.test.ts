@@ -438,7 +438,14 @@ describe("stt: the video's own subtitles as the transcript (claude-dubber A3)", 
   const events = Array.from({ length: 12 }, (_, k) => ({ startMs: k * 4000 + 500, endMs: k * 4000 + 2500 }));
 
   async function reading(
-    opts: { installed?: boolean; readable?: boolean; bilingual?: boolean; durationMs?: number; stt?: ReturnType<typeof engine> } = {},
+    opts: {
+      installed?: boolean;
+      readable?: boolean;
+      bilingual?: boolean;
+      durationMs?: number;
+      stt?: ReturnType<typeof engine>;
+      speechMap?: SpeechMapService;
+    } = {},
   ) {
     const durationMs = opts.durationMs ?? 60_000;
     const stt = opts.stt ?? engine(() => makeSegments([[0, 3000, '我是语音识别']]));
@@ -446,7 +453,7 @@ describe("stt: the video's own subtitles as the transcript (claude-dubber A3)", 
       durationMs,
       settings: { sourceLanguage: 'zh-CN', useBurnedInSubtitles: true },
       stt,
-      speechMap: regionsOf([[0, durationMs]]),
+      speechMap: opts.speechMap ?? regionsOf([[0, durationMs]]),
     });
     b.deps.watermark = { detect: async () => detection };
     b.media.scanSubtitlePresence = async () => ({ fps: 5, startMs: 0, endMs: durationMs, frames: durationMs / 200, framesWithText: 120, events });
@@ -512,6 +519,26 @@ describe("stt: the video's own subtitles as the transcript (claude-dubber A3)", 
     await new PipelineRunner(b.deps).run(await store.getProject(b.project.id), { signal: new AbortController().signal, retryFromStep: 'stt' });
     expect(stt.asked).toHaveLength(1);
     expect(await sourceLines(b)).toHaveLength(13);
+  });
+
+  it('says so when the speech map fails, keeps the subtitles\' lines, and does not ask for the map again (Xuyên Không, 2026-11-30)', async () => {
+    let asked = 0;
+    const failing: SpeechMapService = {
+      regions: async () => {
+        asked += 1;
+        throw new Error('An unexpected error occurred in the STT worker.');
+      },
+    };
+    const stt = engine(() => [], () => makeSegments([[1000, 3000, '不该听到']]));
+    const { b } = await reading({ durationMs: 120_000, stt, speechMap: failing });
+    await runToStt(b);
+
+    expect(await sourceLines(b)).toHaveLength(12);
+    expect(stt.asked).toEqual([]);
+    expect(asked).toBe(1);
+    expect(await warningsOf(b.project.id)).toContainEqual(
+      expect.objectContaining({ code: 'speech-map-failed', key: 'warning.speech-map-failed-gaps', step: 'stt' }),
+    );
   });
 
   it('keeps only the Chinese row of bilingual subtitles, and says how many were (Phong Thủy Thiên Sư, 2026-11-27)', async () => {

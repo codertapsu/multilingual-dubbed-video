@@ -2683,6 +2683,8 @@
     "burned-in-failed": "Không dùng được phụ đề in sẵn của video làm bản chép lời: đọc phụ đề bị lỗi ({{reason}}). Đã chép lời từ giọng nói thay thế.",
     "burned-in-unreadable": "Không dùng được phụ đề in sẵn của video làm bản chép lời: chỉ đọc được {{count}} trên {{total}} phụ đề. Đã chép lời từ giọng nói thay thế.",
     "burned-in-gaps": "Phụ đề in sẵn của video bỏ trống {{stretches}} đoạn có người nói mà không có phụ đề ({{minutes}} phút): đã chép lời từ giọng nói được {{lines}} câu ở đó. Tên riêng trong các câu này có thể bị nghe nhầm, hãy xem lại.",
+    "speech-map-failed-gaps": "Không đo được chỗ có tiếng nói trong âm thanh ({{reason}}), nên những đoạn có người nói mà phụ đề in sẵn bỏ trống chưa được chép lời. Hãy chạy lại bước chép lời, hoặc chép lại những đoạn đó bằng tay.",
+    "speech-map-failed-checks": "Không đo được chỗ có tiếng nói trong âm thanh, nên các bước kiểm tra cần đến nó (câu được ghi ra ở chỗ im lặng) đã bị bỏ qua.",
     "ad-tail": "Từ {{from}} đến hết video ({{end}}), cùng một biểu ngữ quảng cáo nằm yên trên hình: bước nhận dạng lời thoại đã dừng ở đó nên phần quảng cáo không bị lồng tiếng. Muốn lồng tiếng cả video, hãy tắt “Dừng ở chỗ bắt đầu đoạn quảng cáo cuối video” rồi làm lại từ bước nhận dạng lời thoại.",
     "ad-tail-series": "Từ {{from}} đến hết video ({{end}}), cùng một biểu ngữ quảng cáo nằm yên trên hình: bước nhận dạng lời thoại đã dừng ở đó và loạt phần cũng kết thúc ở đó, nên phần quảng cáo không bị lồng tiếng. Muốn lồng tiếng cả video, hãy tắt “Dừng ở chỗ bắt đầu đoạn quảng cáo cuối video” rồi làm lại loạt phần từ bước nhận dạng lời thoại."
   },

@@ -1245,6 +1245,9 @@ export class PipelineRunner {
     // for them (pipeline/burnedInTranscript.ts); undefined: they could not be,
     // and a warning says why.
     const fromPicture = !fromSite && project.settings.useBurnedInSubtitles ? await this.burnedInTranscript(project, paths, signal, onProgress, tailFrom) : undefined;
+    // The speech map the subtitles' gaps were looked for in (or failed to be
+    // measured): the rest of the step uses it rather than asking again.
+    let pictureSpeech: { regions?: SpeechRegion[] } | undefined;
     if (fromSite) {
       this.deps.logger.info(
         `Using the "${fromSite.label}" subtitles the site published (${fromSite.segments.length} lines) instead of speech-to-text.`,
@@ -1254,7 +1257,8 @@ export class PipelineRunner {
       this.deps.logger.info(`Using the video's own subtitles (${fromPicture.length} lines read from the picture) instead of speech-to-text.`);
       // Where they show no line and someone speaks, speech-to-text listens.
       const filled = await this.fillSubtitleGaps(paths, provider, model, explicitLanguage, fromPicture, endMs, signal, onProgress);
-      transcript = { segments: filled, detectedLanguage: explicitLanguage };
+      pictureSpeech = filled.speech;
+      transcript = { segments: filled.lines, detectedLanguage: explicitLanguage };
     } else try {
       transcript = await transcribeWith(provider);
     } catch (err) {
@@ -1302,11 +1306,20 @@ export class PipelineRunner {
     // The STT self-checks (sttChecks.ts, spotCheck.ts) around it: lines
     // written over silence go through the same pass, a minute of every half
     // hour is decoded again, and the audio is searched for digital silence.
-    let speech: { regions?: SpeechRegion[] } | undefined;
+    let speech: { regions?: SpeechRegion[] } | undefined = pictureSpeech;
     let loopOutcome: LoopOutcome | undefined;
     let subtitles: SubtitlePresenceReport | undefined;
     if (!fromSite && !fromPicture) {
       speech = await speechMapForChecks(this.deps, paths, segments, endMs, signal);
+      // Measured and failed (not skipped on purpose): said where get_project
+      // shows it, not only in the log.
+      if (speech && speech.regions === undefined) {
+        onProgress.warn?.({
+          code: 'speech-map-failed',
+          key: 'warning.speech-map-failed-checks',
+          message: 'Where speech is in the audio could not be measured, so the speech-to-text checks that need it (lines written over silence) were skipped.',
+        });
+      }
       // The video's own subtitles, where it burns them in: a line under one
       // is never taken for silence (pipeline/subtitleCoverage.ts).
       subtitles = await this.subtitlePresence(project, paths, signal, onProgress, { endMs: tailFrom });
@@ -2012,7 +2025,8 @@ export class PipelineRunner {
    * made up there (keepHeardInGap). What each heard is kept in
    * audio/subtitle_gaps.json, so a paused or retried step hears it once.
    * Without a speech map or a way to cut the audio, the subtitles' lines as
-   * they are.
+   * they are. Answers the map too (`{}` when it failed), so the rest of the
+   * step does not measure it again.
    */
   private async fillSubtitleGaps(
     paths: WorkspacePaths,
@@ -2023,20 +2037,33 @@ export class PipelineRunner {
     endMs: number,
     signal: AbortSignal,
     onProgress: StepProgress,
-  ): Promise<TranscriptSegment[]> {
+  ): Promise<{ lines: TranscriptSegment[]; speech?: { regions?: SpeechRegion[] } }> {
     const { logger } = this.deps;
     const clip = this.deps.media.clip16kMono?.bind(this.deps.media);
-    if (!this.deps.speechMap || !clip) return read;
+    if (!this.deps.speechMap || !clip) return { lines: read };
     let regions: SpeechRegion[];
     try {
       regions = await cachedSpeechRegions(this.deps.speechMap, paths.original16kMonoWav, paths.speechRegionsJson, signal);
     } catch (err) {
       throwIfCancelled(signal);
-      logger.warn(`Could not map where speech is (${toAppError(err).message}): the stretches without subtitles are not transcribed.`);
-      return read;
+      // Only a log line on the 27.8-hour Xuyên Không join, whose map ran out
+      // of memory, and the series went on to review with its gaps unfilled
+      // (claude-dubber, 2026-11-30).
+      const reason = toAppError(err).message;
+      logger.warn(`Could not map where speech is (${reason}): the stretches without subtitles are not transcribed.`);
+      onProgress.warn?.({
+        code: 'speech-map-failed',
+        key: 'warning.speech-map-failed-gaps',
+        params: { reason },
+        message:
+          `Where speech is in the audio could not be measured (${reason}), so the stretches the video's own subtitles leave without a line were not transcribed. ` +
+          'Run speech-to-text again (fromStep "stt"), or transcribe them with retranscribe_range.',
+      });
+      return { lines: read, speech: {} };
     }
+    const speech = { regions };
     const gaps = subtitleGaps(read, regions, endMs);
-    if (gaps.length === 0) return read;
+    if (gaps.length === 0) return { lines: read, speech };
     const minutes = Math.max(1, Math.round(gaps.reduce((ms, g) => ms + (g.toMs - g.fromMs), 0) / 60_000));
     logger.info(`The subtitles leave ${gaps.length} stretch(es) with speech and no line (${minutes} min in all): transcribing them...`);
 
@@ -2103,7 +2130,7 @@ export class PipelineRunner {
       `Speech-to-text heard ${heard.length} line(s) in the stretches without subtitles` +
         `${silent > 0 ? `; ${silent} over no speech left out` : ''}${repeats > 0 ? `; ${repeats} repeat(s) of a line left out, the first marked LOOP?` : ''}.`,
     );
-    if (heard.length === 0) return read;
+    if (heard.length === 0) return { lines: read, speech };
     onProgress.warn?.({
       code: 'burned-in-gaps',
       key: 'warning.burned-in-gaps',
@@ -2112,7 +2139,7 @@ export class PipelineRunner {
         `The video's own subtitles left ${gaps.length} stretch(es) with speech and no subtitle (${minutes} min): ` +
         `speech-to-text transcribed ${heard.length} line(s) there. Names in them may be misheard: look them over.`,
     });
-    return withGapLines(read, heard);
+    return { lines: withGapLines(read, heard), speech };
   }
 
   /** The project's context engine (contextEngine.ts), logging every candidate it has to skip. */

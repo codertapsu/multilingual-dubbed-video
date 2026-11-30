@@ -124,7 +124,17 @@ series' analysis detected speakers on the processor and the card sat idle
   instead of one whenever a heavy step ran anywhere. A dub's own speaker
   detection is not an engine at work (`onProcessorNow`), though its step is
   heavy by its engines: counted, the 27.8-hour join detected its speakers one
-  part at a time on an idle 16-thread PC.
+  part at a time on an idle 16-thread PC. Measured there with the queue
+  paused (2026-11-30), the figures stand:
+  - TranslateGemma 27B ran at 3.6 tokens a second alone. Beside any one other
+    job it ran at 2.2–2.4: a render capped at 4 threads, at 8 or not at all,
+    or one or two detection parts. They share memory and cores, so a tighter
+    cap does not help it. The caps guard against a software encode and small
+    machines. The side job still finishes instead of waiting hours.
+  - Speaker detection runs each part in a worker process of its own
+    (`vd_diarize/procpool.py`). sherpa-onnx holds the GIL for a whole part, so
+    the engine's thread pool had run its parts one after another. With 4 parts
+    at once, threads managed 0.76 parts a minute and processes 1.08.
 - **Lending.** The runner tells the orchestrator where a run stops using the
   card (`RunnerDeps.gpuBreak`, `GpuBreak`): before every step, and inside
   speech-to-text once the transcript and the checks that decode it again are
@@ -287,10 +297,13 @@ ones, and what changed:
   and add model loads. For the same reason, editor re-voicing still uses the
   CPU build while a dub holds the card: a turn can last an hour, and a few
   lines take seconds on the processor.
-- Taking turns on the card is not yet measured on the RTX 3050 / i5-13400F
-  PC. Still to measure: speaker detection chunk times beside a second dub's
-  GPU work, the model loads it saves or adds, and RAM with two heavy dubs
-  alive. Turn it off in Settings if a machine does worse with it.
+- Taking turns on the card is only partly measured on the RTX 3050 /
+  i5-13400F PC. Speaker detection beside the 27B model on the card was
+  measured (2026-11-30). Two parts in processes ran as fast as alone, 0.90
+  parts a minute. They cost the model what one part did: 2.4 tokens a second
+  with one beside it, 2.2 with two, 3.6 alone. Still to measure: the model
+  loads turns save or add, and RAM with two heavy dubs alive. Turn sharing off
+  in Settings if a machine does worse with it.
 - `GET /queue` is polled (3–4 s) rather than pushed; a global SSE channel
   modelled on `setup/setupBus.ts` is the follow-up if more app-level state
   appears.

@@ -23,6 +23,19 @@ import { activity, said, type ActivityHandle, type ActivityRegistry, type Activi
 
 export const DUB_RUN_KINDS: readonly string[] = ['dub.run', 'dub.render'];
 
+/**
+ * Progress that comes this fast is restored, not made: a run resumed after a
+ * pause first reads its step's saved progress back, then the parts it had
+ * finished, all within seconds. Counted as pace, Xuyên Không Tây Du Ký's
+ * speaker detection read "about 14 min left" with 38 parts of ~4.5 min each
+ * to go (claude-dubber, 2026-12-01, finding #10). A jump of at least
+ * RESTORED_MIN_POINTS of the run, at RESTORED_POINTS_PER_SEC or faster, moves
+ * the pace's start past it. Real work on anything but a clip of a minute or
+ * two never moves a whole run a point a second.
+ */
+const RESTORED_MIN_POINTS = 2;
+const RESTORED_POINTS_PER_SEC = 1;
+
 interface Run {
   handle: ActivityHandle;
   percent: number | null;
@@ -31,6 +44,8 @@ interface Run {
   sawRunning: boolean;
   /** When this run was first seen running, and how far it was then: its pace, for the time left. */
   since?: { atMs: number; percent: number };
+  /** When `percent` last changed (ms). */
+  percentAtMs?: number;
   /** The time left last estimated (s), for the queue view. */
   eta?: number;
   /** Queued again after a restart, its asker not known yet (see {@link DubRunTracker.adoptRestored}). */
@@ -124,12 +139,19 @@ export class DubRunTracker {
     run.sawRunning = true;
     const step = p.currentStep ? pipelineStepLabel(p.currentStep) : undefined;
     const percent = Number.isFinite(p.progressPercent) ? Math.round(p.progressPercent) : null;
-    if (!run.since && percent !== null) run.since = { atMs: this.now(), percent };
-    const eta = percent !== null && run.since ? runEtaSeconds(run.since, percent, this.now()) : undefined;
+    const now = this.now();
+    if (!run.since && percent !== null) run.since = { atMs: now, percent };
+    else if (run.since && percent !== null && run.percent !== null && run.percentAtMs !== undefined) {
+      const jump = percent - run.percent;
+      const seconds = Math.max(0.001, (now - run.percentAtMs) / 1000);
+      if (jump >= RESTORED_MIN_POINTS && jump / seconds >= RESTORED_POINTS_PER_SEC) run.since = { atMs: now, percent };
+    }
+    const eta = percent !== null && run.since ? runEtaSeconds(run.since, percent, now) : undefined;
     // The bus repeats a state at every write; the list needs only what moved:
     // the percent, the step, or a time left that drifted (a minute, and a tenth).
     const drifted = eta !== undefined && run.eta !== undefined ? Math.abs(eta - run.eta) >= Math.max(60, run.eta * 0.1) : eta !== run.eta;
     if (percent === run.percent && step === run.step && !drifted && this.registry.get(run.handle.id)?.state === 'running') return;
+    if (percent !== run.percent) run.percentAtMs = now;
     run.percent = percent;
     run.step = step;
     run.eta = eta;

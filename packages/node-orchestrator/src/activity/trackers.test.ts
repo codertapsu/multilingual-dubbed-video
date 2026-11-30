@@ -79,6 +79,26 @@ describe('dub runs as activity', () => {
     expect(reg.get(entry!.id)?.state).toBe('done');
   });
 
+  it('leaves the progress a resumed run reads back out of its pace (Xuyên Không Tây Du Ký, finding #10)', () => {
+    const reg = new ActivityRegistry();
+    let now = 1_000_000;
+    const runs = new DubRunTracker(reg, () => now);
+    runs.scheduled({ id: 'p3', name: 'Tây Du Ký' }, { queued: false });
+    // Resumed: first where the step list stands, then 3 s later the step's
+    // saved progress and its 8 finished parts, read back.
+    runs.onEvent('p3', state({ status: 'running', currentStep: 'stt', progressPercent: 51 }));
+    now += 3_000;
+    runs.onEvent('p3', state({ status: 'running', currentStep: 'stt', progressPercent: 86 }));
+    // 43 min of real work later: 2 points made, too little to tell.
+    now += 43 * 60_000;
+    runs.onEvent('p3', state({ status: 'running', currentStep: 'stt', progressPercent: 88 }));
+    expect(runs.etaOf('p3')).toBeUndefined();
+    // 3 points in 60 min: 11 points left take 3 h 40 min, not the 17 min the read-back made it.
+    now += 17 * 60_000;
+    runs.onEvent('p3', state({ status: 'running', currentStep: 'stt', progressPercent: 89 }));
+    expect(runs.etaOf('p3')).toBe(13_200);
+  });
+
   it('gives the time left from the run\'s own pace, and every text as a phrase the app translates', () => {
     const reg = new ActivityRegistry();
     let now = 1_000_000;

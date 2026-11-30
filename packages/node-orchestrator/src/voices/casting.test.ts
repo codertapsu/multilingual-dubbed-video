@@ -360,6 +360,29 @@ describe('the minor speakers share a pool (F4)', () => {
     expect(cast.soundalikes.map((s) => [s.voiceId, s.cloneId])).toEqual([['truc-ly', 'vp_nho_ngot_ngao']]);
   });
 
+  it('gives the built-ins to a narrator first, then the named characters, before unnamed groups (Xuyên Không, finding #9)', () => {
+    const named = (s: CastSpeaker): CastSpeaker => ({ ...s, named: true });
+    const speakers = [
+      // Unnamed groups left over from labelling by text, one of them a big
+      // cluster of generic lines: heard more than a named man, still a group.
+      speaker('SPEAKER_77', 25, 'male', 120),
+      speaker('SPEAKER_71', 0.4, 'male', 130),
+      // Named characters: no pitch, much more talk.
+      named(speaker('SPEAKER_111', 19.9, 'male')),
+      named(speaker('SPEAKER_112', 18.9, 'male')),
+      // The narrator, heard little here: still a voice of its own.
+      { ...named(speaker('SPEAKER_124', 0.5, 'male')), voiceOver: true },
+      speaker('SPEAKER_90', 0.2, 'male', 140),
+      speaker('SPEAKER_91', 0.1, 'male', 150),
+    ];
+    const voices = [preset('builtin-a', 'male', 100), preset('builtin-b', 'male', 120), preset('builtin-c', 'male', 140)];
+    const cast = proposeCast(speakers, voices);
+    const own = cast.assignments.filter((a) => a.by !== 'pool').map((a) => a.speakerId).sort();
+    // Three built-ins: the narrator's, then the two named men's. The groups share the pool.
+    expect(own).toEqual(['SPEAKER_111', 'SPEAKER_112', 'SPEAKER_124']);
+    expect(cast.assignments.filter((a) => a.by === 'pool').map((a) => a.speakerId).sort()).toEqual(['SPEAKER_71', 'SPEAKER_77', 'SPEAKER_90', 'SPEAKER_91']);
+  });
+
   it('casts a built-in that sounds like a clone only after the others', () => {
     const voices = [
       { ...preset('sounds-like-clone', 'male', 120), print: [1, 0, 0] },

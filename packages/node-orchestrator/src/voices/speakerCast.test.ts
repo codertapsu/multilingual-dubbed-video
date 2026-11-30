@@ -38,10 +38,29 @@ describe('speakerRows', () => {
       settings,
     );
     expect(rows.map((r) => r.speakerId)).toEqual(['SPEAKER_01', 'SPEAKER_00']);
-    expect(rows[0]).toMatchObject({ minutes: 10, f0Hz: 230, gender: 'female', genderConfidence: 0.8, voiceId: 'vp_vy', lines: 1 });
-    // No detection record: the lines' length, the gender from the settings, the default voice of it.
+    expect(rows[0]).toMatchObject({ f0Hz: 230, gender: 'female', genderConfidence: 0.8, voiceId: 'vp_vy', lines: 1 });
+    // Talk time is the lines' length, detected or not (finding #9).
+    expect(rows[0]!.minutes).toBeCloseTo(8000 / 60_000);
+    // No detection record: the gender from the settings, the default voice of it.
     expect(rows[1]).toMatchObject({ gender: 'male', voiceId: 'm-default' });
     expect(rows[1]!.minutes).toBeCloseTo(1000 / 60_000);
+  });
+
+  it("ranks a detected group by the lines it still has, not the cluster detection heard (Xuyên Không, finding #9)", () => {
+    // SPEAKER_77 was a big cluster; labelling the lines by their text left it
+    // one generic line. Chủng soái (SPEAKER_111) is new: no detection record.
+    const rows = speakerRows(
+      lines([
+        [0, 24_000, 'a generic line', 'SPEAKER_77'],
+        [30_000, 1_224_000, 'Chủng soái, long', 'SPEAKER_111'],
+      ]),
+      [{ speakerId: 'SPEAKER_77', speaker: 77, sec: 3600, f0Hz: 120, gender: 'male', genderConfidence: 0.9, print: [] }],
+      { ttsVoiceId: 'project', speakerGenders: { SPEAKER_111: 'male' } } as ProjectSettings,
+    );
+    expect(rows.map((r) => [r.speakerId, Math.round(r.minutes * 10) / 10])).toEqual([
+      ['SPEAKER_111', 19.9],
+      ['SPEAKER_77', 0.4],
+    ]);
   });
 
   it("takes a gender set in the settings over detection's, its \"unknown\" above all (claude-dubber, 2026-11-27)", () => {

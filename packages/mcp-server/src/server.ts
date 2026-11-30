@@ -2567,7 +2567,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Write translations',
       description:
-        'Save translated text for lines (ids from get_transcript). Keep each line within its budget and its meaning; never merge or split lines. A line you change is locked, so automatic shortening never overwrites it, and its voice is marked out of date (regenerate_voices, or start_dubbing when paused for review). Before any translation exists, every line must be included in one call.',
+        'Save translated text for lines (ids from get_transcript). Keep each line within its budget and its meaning; never merge or split lines. A line you change is locked, so automatic shortening never overwrites it, nor does a new translation while its source line stays the same, and its voice is marked out of date (regenerate_voices, or start_dubbing when paused for review). Before any translation exists, every line must be included in one call.',
       inputSchema: z.object({
         projectId: z.string(),
         lines: z.array(z.object({ id: z.string(), text: z.string() })).min(1),
@@ -2693,7 +2693,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         if ((done > 0 && Date.now() > deadline) || signal.aborted) {
           return text(`Re-voiced ${done} line(s); ${pending.length} still to do. Call regenerate_voices again to continue.${cpuNote()}`);
         }
-        const res = await api.post<{ engineFallback?: { packId: string; reason: 'busy' | 'memory' | 'slow' | 'failed'; busyWith?: string } }>(
+        const res = await api.post<{ engineFallback?: { packId: string; reason: 'busy' | 'memory' | 'slow' | 'ram' | 'failed'; busyWith?: string } }>(
           `/projects/${encodeURIComponent(projectId)}/segments/${encodeURIComponent(next.id)}/tts`,
           {},
           // How many are left, this one included: the app's activity list shows the batch's progress.
@@ -2709,7 +2709,9 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
                 ? `${f.packId} did not have enough free graphics memory to start (nothing to reinstall: another program on the graphics card took the room)`
                 : f.reason === 'slow'
                   ? `${f.packId} did not answer in time while starting (nothing to reinstall: the computer was busy, and the next start tries it again)`
-                  : `${f.packId} could not start; reinstall it in Settings > Engines if this keeps happening`;
+                  : f.reason === 'ram'
+                    ? `${f.packId} stopped while starting with the computer short of memory (nothing to reinstall: the next start tries it again)`
+                    : `${f.packId} could not start; reinstall it in Settings > Engines if this keeps happening`;
         }
         wanted?.delete(next.id);
         done++;

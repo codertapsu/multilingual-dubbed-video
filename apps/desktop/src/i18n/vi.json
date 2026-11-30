@@ -2657,6 +2657,7 @@
     "gpu-fallback-failed": "Không khởi động được engine GPU ({{pack}}) nên một bước đã chạy bằng bản dùng CPU, chậm hơn. Nếu lặp lại, hãy cài lại nó trong Cài đặt → Engine.",
     "gpu-fallback-memory": "Engine GPU ({{pack}}) không còn đủ bộ nhớ card đồ hoạ trống để khởi động nên một bước đã dùng engine khác đã cài. Không cần cài lại: đóng bớt các chương trình đang dùng card đồ hoạ sẽ giúp card còn nhiều chỗ hơn.",
     "gpu-fallback-slow": "Engine GPU ({{pack}}) chưa kịp trả lời khi khởi động nên một bước đã dùng engine khác đã cài. Không cần cài lại: lúc đó máy đang bận (các bản lồng tiếng khác, việc xuất video, hay một mô hình lớn đang nạp), và bước sau sẽ thử lại engine này.",
+    "gpu-fallback-ram": "Engine GPU ({{pack}}) bị dừng khi đang khởi động vì máy thiếu bộ nhớ (RAM), nên một bước đã dùng engine khác đã cài. Không cần cài lại: bước sau sẽ thử lại engine này; lúc đó bộ nhớ đang bị một bản lồng tiếng giữ mô hình lớn, hoặc một chương trình khác, chiếm dụng.",
     "audio-drift": "Âm thanh dài hơn phần hình {{seconds}} giây: âm thanh đã được căn lại theo phần hình, nên lời lồng tiếng vẫn khớp và video giữ nguyên độ dài.",
     "stt-no-speech": "Đoạn nhận dạng giọng nói {{chunk}}/{{chunks}} không nghe thấy ai nói ở {{from}}–{{to}} mà vẫn ghi ra {{count}} câu: các câu đó đã được nhận dạng lại, và bị xoá ở chỗ không ai nói.",
     "stt-no-speech-whole": "Nhận dạng giọng nói đã ghi ra {{count}} câu ở {{from}}–{{to}}, chỗ không có ai nói: các câu đó đã được nhận dạng lại, và bị xoá ở chỗ không ai nói.",
@@ -2683,6 +2684,8 @@
     "burned-in-failed": "Không dùng được phụ đề in sẵn của video làm bản chép lời: đọc phụ đề bị lỗi ({{reason}}). Đã chép lời từ giọng nói thay thế.",
     "burned-in-unreadable": "Không dùng được phụ đề in sẵn của video làm bản chép lời: chỉ đọc được {{count}} trên {{total}} phụ đề. Đã chép lời từ giọng nói thay thế.",
     "burned-in-gaps": "Phụ đề in sẵn của video bỏ trống {{stretches}} đoạn có người nói mà không có phụ đề ({{minutes}} phút): đã chép lời từ giọng nói được {{lines}} câu ở đó. Tên riêng trong các câu này có thể bị nghe nhầm, hãy xem lại.",
+    "speech-map-failed-gaps": "Không đo được chỗ có tiếng nói trong âm thanh ({{reason}}), nên những đoạn có người nói mà phụ đề in sẵn bỏ trống chưa được chép lời. Hãy chạy lại bước chép lời, hoặc chép lại những đoạn đó bằng tay.",
+    "speech-map-failed-checks": "Không đo được chỗ có tiếng nói trong âm thanh, nên các bước kiểm tra cần đến nó (câu được ghi ra ở chỗ im lặng) đã bị bỏ qua.",
     "ad-tail": "Từ {{from}} đến hết video ({{end}}), cùng một biểu ngữ quảng cáo nằm yên trên hình: bước nhận dạng lời thoại đã dừng ở đó nên phần quảng cáo không bị lồng tiếng. Muốn lồng tiếng cả video, hãy tắt “Dừng ở chỗ bắt đầu đoạn quảng cáo cuối video” rồi làm lại từ bước nhận dạng lời thoại.",
     "ad-tail-series": "Từ {{from}} đến hết video ({{end}}), cùng một biểu ngữ quảng cáo nằm yên trên hình: bước nhận dạng lời thoại đã dừng ở đó và loạt phần cũng kết thúc ở đó, nên phần quảng cáo không bị lồng tiếng. Muốn lồng tiếng cả video, hãy tắt “Dừng ở chỗ bắt đầu đoạn quảng cáo cuối video” rồi làm lại loạt phần từ bước nhận dạng lời thoại."
   },

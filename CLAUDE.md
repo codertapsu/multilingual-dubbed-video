@@ -246,7 +246,8 @@ invariants — a line never moves past a neighbour or creates an overlap — and
 `apps/desktop/.../studio/timeline-math.ts` MIRRORS them so the UI never offers an edit the
 server refuses. Change one, change both. A timing edit re-fits every unit from the clip
 durations on disk (no re-synthesis) and also writes `source.json`. Lines carry `voiceId`,
-`speakingRate`, `locked` (auto-fit / refine never rewrite it) and `ttsStale`. Regenerating
+`speakingRate`, `locked` (translation, auto-fit and refine never rewrite it: a translation keeps a
+locked line whose source has the same id and words, `lockedLines.ts`) and `ttsStale`. Regenerating
 before alignment must not create a partial `translated.aligned.json`. Editor writes are
 atomic (`writeJsonAtomic` / `writeTextAtomic`). The desktop package now runs vitest for its
 pure modules (`*.spec.ts`, excluded from the Angular build) after the i18n check.
@@ -292,7 +293,11 @@ for its compute buffers. The fallback then told the user to reinstall, and it wr
 off for the whole session. So a start whose output says the GPU ran out of memory
 (`looksLikeGpuOutOfMemory`) is tried once more with `RETRY_GPU_HEADROOM_MIB` left free, and the
 session keeps that margin. It is never added to `unusablePacks`, and its warning
-(`fallbackWarning`, reason `memory`) says nothing needs reinstalling.
+(`fallbackWarning`, reason `memory`) says nothing needs reinstalling. Nor is a slow start (reason
+`slow`: it said it was listening, or was still loading, when the wait ran out), nor a crash at
+start with the computer under 15 % free memory (reason `ram`, `startedShortOfRam`), which
+`ensureRunning` tries once more after a moment: whisper.cpp's CUDA build exited 0xC0000409 with 3 GB
+of 32 free, and the next start worked. A silent engine that never listens is still written off.
 
 **A pin is the content, not the upload.** sherpa-onnx re-exported the speaker-embedding model on
 2026-11-19 (one byte longer, identical embeddings) and every fresh install of speaker detection was

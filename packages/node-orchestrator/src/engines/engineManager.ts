@@ -16,7 +16,9 @@
  * lifecycle are unit-testable without real binaries.
  */
 import { RotatingLog, engineLogFile, stampLines } from '../diagnostics/logFiles.js';
+import { PRESSURE_FREE_RAM_SHARE } from '../diagnostics/health.js';
 import { spawn, type ChildProcess } from 'node:child_process';
+import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import type { Dirent } from 'node:fs';
@@ -167,12 +169,13 @@ function omnivoiceEnv(packDir: string): Record<string, string> {
  * A preferred engine passed over for the next installed one: `busy` (another
  * owner held the GPU), `memory` (the card had too little free memory to
  * start it, even with more left free), `slow` (it said it was listening, or
- * was still loading, but did not answer in time), `failed` (it would not start).
+ * was still loading, but did not answer in time), `ram` (it crashed starting,
+ * twice, with the computer short of memory), `failed` (it would not start).
  */
 export interface EngineFallback {
   packId: string;
   ownerId?: string;
-  reason: 'busy' | 'memory' | 'slow' | 'failed';
+  reason: 'busy' | 'memory' | 'slow' | 'ram' | 'failed';
   busyWith?: string;
 }
 
@@ -249,6 +252,18 @@ const outOfGpuMemory = new WeakSet<object>();
 
 /** Start failures that were a wait that ran out on an engine that was up or still loading: slow, not broken. */
 const startTimedOut = new WeakSet<object>();
+
+/**
+ * Start failures that were a crash while the computer was short of memory:
+ * tried once more (ensureRunning), never written off. whisper.cpp's CUDA
+ * build exited 0xC0000409 setting up its state with 3 GB of 32 free, and the
+ * next start a second later worked (claude-dubber, 2026-11-30).
+ */
+const startedShortOfRam = new WeakSet<object>();
+
+/** Under this share of the computer's memory free, a crash at start is the memory's (diagnostics/health.ts counts pressure from it). */
+export const LOW_RAM_SHARE = PRESSURE_FREE_RAM_SHARE;
+const RAM_RETRY_DELAY_MS = 3000;
 
 /**
  * Whether an engine's output says its server is up: llama-server
@@ -615,6 +630,10 @@ export interface EngineManagerDeps {
   logger?: { info: (m: string) => void; warn: (m: string) => void };
   /** Health-wait timeout (ms). */
   startTimeoutMs?: number;
+  /** The share of the computer's memory free now; default os.freemem() / os.totalmem(). */
+  freeRamShare?: () => number;
+  /** How long a start that crashed short of memory waits before its one more try (ms); default 3 s. */
+  ramRetryDelayMs?: number;
   /**
    * Windows: the Microsoft Visual C++ runtime's state (vcRuntime.ts), consulted only
    * when an engine dies at start the way a missing runtime makes it die. Wired in
@@ -1078,7 +1097,9 @@ export class EngineManager {
         // of the session because the backend's own stalls starved the probes,
         // and every later translation ran on Vulkan (2026-11-29 13:14:03Z).
         const slow = startTimedOut.has(lastError as object);
-        if (!busy && !memory && !slow) this.unusablePacks.add(packId);
+        // Nor one that crashed with the computer short of memory (tried twice by now).
+        const ram = startedShortOfRam.has(lastError as object);
+        if (!busy && !memory && !slow && !ram) this.unusablePacks.add(packId);
         if (order.length > 1) {
           // Busy is not broken: telling the user to reinstall a working GPU
           // engine because llama.cpp held the card (2026-11-21) sent them the
@@ -1099,6 +1120,11 @@ export class EngineManager {
               `Engine pack "${packId}" did not answer in time while starting; this step uses the next installed runtime. ` +
                 'Nothing needs reinstalling: the computer was busy, and the next start tries it again.',
             );
+          } else if (ram) {
+            this.deps.logger?.warn(
+              `Engine pack "${packId}" stopped while starting, twice, with the computer short of memory; this step uses the next installed runtime. ` +
+                'Nothing needs reinstalling: the next start tries it again.',
+            );
           } else {
             this.deps.logger?.warn(
               `Engine pack "${packId}" could not start; falling back to the next installed runtime. ` +
@@ -1108,7 +1134,7 @@ export class EngineManager {
           this.deps.onFallback?.({
             packId,
             ...(owner ? { ownerId: owner } : {}),
-            reason: busy ? 'busy' : memory ? 'memory' : slow ? 'slow' : 'failed',
+            reason: busy ? 'busy' : memory ? 'memory' : slow ? 'slow' : ram ? 'ram' : 'failed',
             ...(busy && (this.heavyOwner ?? this.gatedBy) ? { busyWith: (this.heavyOwner ?? this.gatedBy)! } : {}),
           });
         }
@@ -1166,7 +1192,17 @@ export class EngineManager {
     }
 
     try {
-      return await this.startOrReuse(packId, spec, opts, wantsHeavyLane);
+      try {
+        return await this.startOrReuse(packId, spec, opts, wantsHeavyLane);
+      } catch (err) {
+        // Crashed while the computer was short of memory: once more, after a
+        // moment. An editor action failed on it while a second start, a
+        // second later, worked (claude-dubber, 2026-11-30).
+        if (!startedShortOfRam.has(err as object) || currentEngineSignal()?.aborted) throw err;
+        this.deps.logger?.warn(`Engine "${packId}" stopped while starting with the computer short of memory: trying it once more.`);
+        await new Promise<void>((resolve) => setTimeout(resolve, this.deps.ramRetryDelayMs ?? RAM_RETRY_DELAY_MS));
+        return await this.startOrReuse(packId, spec, opts, wantsHeavyLane);
+      }
     } catch (err) {
       // A start that never produced a usable engine must not keep the lane —
       // otherwise one missing pack locks out every later heavy run. The next
@@ -1378,6 +1414,10 @@ export class EngineManager {
       // ever listening is stuck, as the CUDA build hangs on a driver it
       // cannot use: that one is still written off.
       const slow = !diedByItself && (listeningAt !== undefined || Date.now() - lastOutputAt < startTimeoutMs);
+      // Measured when it died, before anything is freed: a crash with the
+      // computer short of memory is the memory's, not the install's.
+      const freeShare = (this.deps.freeRamShare ?? systemFreeRamShare)();
+      const shortOfRam = diedByItself && freeShare < LOW_RAM_SHARE;
       await stop();
       const tail = stderrTail.trim();
       const detail = tail ? ` Last engine output:\n${tail.slice(-1200)}` : '';
@@ -1426,6 +1466,15 @@ export class EngineManager {
         });
         startTimedOut.add(busy);
         throw busy;
+      }
+      if (shortOfRam) {
+        const free = Math.round(freeShare * 100);
+        const short = new AppErrorException('ENGINE_UNAVAILABLE', `Engine "${packId}" ${what} with the computer short of memory (${free} % free).${detail}`, {
+          remediation:
+            `The computer had only ${free} % of its memory free when the engine started. Nothing needs reinstalling: let a dub that holds a large model finish, or close programs that use a lot of memory, then run it again.`,
+        });
+        startedShortOfRam.add(short);
+        throw short;
       }
       throw new AppErrorException(
         'ENGINE_UNAVAILABLE',
@@ -1580,6 +1629,11 @@ export function allocateEphemeralPort(): Promise<number> {
 }
 
 /** Default HTTP health probe: any non-5xx response counts as ready. */
+/** The share of the computer's memory free now. */
+function systemFreeRamShare(): number {
+  return os.freemem() / Math.max(1, os.totalmem());
+}
+
 async function httpHealthProbe(url: string, timeoutMs = 2000): Promise<boolean> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });

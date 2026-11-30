@@ -382,3 +382,45 @@ describe('voice pace', () => {
     expect(recorded.get(key)!.length).toBe(before);
   });
 });
+
+describe('translation step — locked lines (claude-dubber, 2026-11-30)', () => {
+  /** Translated once and paused for review; then some lines given the user's text and locked. */
+  async function lockedAt(lock: (s: TranscriptSegment) => Partial<TranscriptSegment> | undefined) {
+    const s = await setup({ reviewBeforeSynthesis: true }, () => undefined);
+    await run(s.runner, s.project);
+    const lines = (await segmentsOf(s.paths.translatedJson)).map((l) => {
+      const mine = lock(l);
+      return mine ? { ...l, ...mine, locked: true } : l;
+    });
+    await fsp.writeFile(s.paths.translatedJson, JSON.stringify({ segments: lines }), 'utf8');
+    s.events.length = 0;
+    s.inputs.length = 0;
+    return s;
+  }
+
+  it('keeps every locked line as it is, its voice with it, and translates the others, told the locked ones are done', async () => {
+    const { project, paths, events, inputs, runner } = await lockedAt((l) =>
+      l.id === 'seg_0002' ? { translatedText: 'Đa tạ sư tôn' } : l.id === 'seg_0005' ? { translatedText: 'Nữ Oa nương nương', voiceId: 'vp_mine' } : undefined,
+    );
+    await run(runner, await store.getProject(project.id), 'translation');
+
+    const after = await segmentsOf(paths.translatedJson);
+    expect(after.find((s) => s.id === 'seg_0002')).toMatchObject({ translatedText: 'Đa tạ sư tôn', locked: true });
+    expect(after.find((s) => s.id === 'seg_0005')).toMatchObject({ translatedText: 'Nữ Oa nương nương', locked: true, voiceId: 'vp_mine' });
+    expect(after.find((s) => s.id === 'seg_0003')?.translatedText).toBe('Câu số 03 ạ');
+    expect(events).toContain('translate');
+    const resume = (inputs[0] as TranslationInput & { resume?: ReadonlyMap<string, string> }).resume;
+    expect(resume?.get('seg_0002')).toBe('Đa tạ sư tôn');
+    expect(resume?.has('seg_0003')).toBe(false);
+  });
+
+  it('with every line locked, translates nothing and keeps them all', async () => {
+    const { project, paths, events, runner } = await lockedAt((l) => ({ translatedText: `Của tôi ${l.id.slice(-2)}` }));
+    await run(runner, await store.getProject(project.id), 'translation');
+
+    expect(events).not.toContain('translate');
+    const after = await segmentsOf(paths.translatedJson);
+    expect(after.map((s) => s.translatedText)).toEqual(SOURCE.map((_, i) => `Của tôi ${String(i + 1).padStart(2, '0')}`));
+    expect(after.every((s) => s.locked === true)).toBe(true);
+  });
+});

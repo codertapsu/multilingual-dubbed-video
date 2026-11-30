@@ -43,6 +43,7 @@ import {
   type QueueState,
   type RunScheduleResult,
   type SegmentPatch,
+  type SeriesInfo,
   type SubtitleStyle,
   type SystemProfile,
   type TimelineDocument,
@@ -105,7 +106,8 @@ import type { OrchestratorConfig } from './config.js';
 import type { EngineManager } from './engines/engineManager.js';
 import { withEngineOwner } from './engines/engineOwner.js';
 import { decideAdmissions, laneHolderLabel, type RunningRun } from './scheduler/admit.js';
-import { classifyWorkload, lastHeavyStep, type RunWorkload } from './scheduler/workload.js';
+import { classifyWorkload, lastHeavyStep, resumeStepOf, type RunWorkload } from './scheduler/workload.js';
+import { inStartOrder } from './scheduler/startOrder.js';
 import { effectiveCapacity, POINTS_PER_LOCAL_RUN, recommendCapacity } from './system/capacity.js';
 import { getSystemProfile } from './system/systemProfile.js';
 import type { SetupStore } from './setup/setupStore.js';
@@ -412,9 +414,11 @@ export class LocalJobOrchestrator implements JobOrchestrator {
    * runs' lending read it without waiting for the store.
    */
   private shareGpu = true;
-  /** The order the running dubs started in: their turn on the graphics card. */
+  /** The order the running dubs started in: their turn on the graphics card (runRanks). */
   private readonly runOrder = new Map<string, number>();
   private runSeq = 0;
+  /** The series part each running dub is, if it is one: a series' parts take the card in their order. */
+  private readonly runSeries = new Map<string, SeriesInfo>();
   /** Projects whose finished files are moving to another folder (setProjectOutputDir). */
   private readonly movingOutput = new Set<string>();
   /** Callers holding the queue (whileQueueHeld): while any does, nothing queued starts. */
@@ -463,7 +467,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     // editor actions and previews are still refused it, and fall back.
     deps.engines?.setLaneWaiting?.(
       (owner) => this.running.has(owner),
-      (owner) => this.runOrder.get(owner),
+      (owner) => this.runRanks().get(owner),
     );
     deps.holds?.setOnChange(() => {
       deps.engines?.retryLane?.();
@@ -759,7 +763,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
    */
   async requeueRunning(): Promise<string[]> {
     return this.whileQueueHeld(async () => {
-      const ids = [...this.running.keys()].sort((a, b) => (this.runOrder.get(a) ?? 0) - (this.runOrder.get(b) ?? 0));
+      const ranks = this.runRanks();
+      const ids = [...this.running.keys()].sort((a, b) => (ranks.get(a) ?? 0) - (ranks.get(b) ?? 0));
       for (const id of ids) await this.pauseJob(id);
       const requeued: string[] = [];
       for (const id of ids) {
@@ -2821,7 +2826,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     const gpuFamilies = await this.gpuFamilies();
     const contextEngine = await this.contextEngineOf(project.settings);
     const workload = classifyWorkload(project.settings, this.deps.registry, {
-      fromStep: retryFromStep,
+      // Only for the classification: the run itself still skips what is done.
+      fromStep: retryFromStep ?? (await this.resumeStepFor(project.id)),
       ...(await this.optionalEngines()),
       gpuFamilies,
       ...(contextEngine ? { contextEngine } : {}),
@@ -2893,6 +2899,22 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     this.queued.add(project.id);
     dubRuns.scheduled(project, { queued: true, ...(retryFromStep ? { fromStep: retryFromStep } : {}) });
     return { started: false, queued: true, position: this.queuePosition(project.id) };
+  }
+
+  /**
+   * The running dubs' turns on the graphics card, first = 0: the order they
+   * started in, a series' parts in their own order (inStartOrder). A part
+   * retried, or continued after a pause, once its later parts had started
+   * waited behind them (claude-dubber, 2026-11-28).
+   */
+  private runRanks(): Map<string, number> {
+    const runs = [...this.runOrder].map(([id, seq]) => ({ id, seq, ...(this.runSeries.has(id) ? { series: this.runSeries.get(id)! } : {}) }));
+    return new Map(inStartOrder(runs, (r) => r.seq).map((r, i) => [r.id, i]));
+  }
+
+  /** Where a run asked for no step starts working, from its saved pipeline (resumeStepOf). */
+  private async resumeStepFor(projectId: string): Promise<PipelineStepId | undefined> {
+    return resumeStepOf(await this.deps.store.getPipeline(projectId).catch(() => undefined));
   }
 
   /**
@@ -3181,10 +3203,11 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     for (const p of queued) {
       if (this.queued.has(p.id) || this.running.has(p.id)) continue;
       const contextEngine = await this.contextEngineOf(p.settings);
+      const fromStep = p.queue?.fromStep ?? (await this.resumeStepFor(p.id));
       this.workloads.set(
         p.id,
         classifyWorkload(p.settings, this.deps.registry, {
-          ...(p.queue?.fromStep ? { fromStep: p.queue.fromStep } : {}),
+          ...(fromStep ? { fromStep } : {}),
           ...engines,
           gpuFamilies,
           ...(contextEngine ? { contextEngine } : {}),
@@ -3203,13 +3226,23 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       if (this.running.has(p.id) || this.queued.has(p.id)) continue;
       if (await this.settleStaleRun(p)) interrupted.push(p);
     }
-    if (opts.resumeInterrupted) {
-      interrupted.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : 1));
-      for (const p of interrupted) {
-        void runAsScheduler(() => this.runPipeline(p.id)).catch((err: unknown) =>
-          this.deps.bus.get(p.id).emit({ type: 'error', error: toAppError(err) }),
-        );
-      }
+    if (opts.resumeInterrupted && interrupted.length > 0) {
+      // Ahead of what waited, and before anything starts. Resumed beside the
+      // queue's own start, they found the next parts already running and
+      // waited behind the rest of the queue: "each backend restart started
+      // later parts first" (claude-dubber, 2026-11-28).
+      await this.whileQueueHeld(async () => {
+        const requeued: string[] = [];
+        for (const p of inStartOrder(interrupted, (x) => x.updatedAt)) {
+          try {
+            await runAsScheduler(() => this.runPipeline(p.id));
+            if (this.queued.has(p.id)) requeued.push(p.id);
+          } catch (err) {
+            this.deps.bus.get(p.id).emit({ type: 'error', error: toAppError(err) });
+          }
+        }
+        for (const id of [...requeued].reverse()) await this.runNext(id).catch(() => undefined);
+      });
     }
     if (this.queue.length > 0) void this.pump();
   }
@@ -3379,6 +3412,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     const { runner, bus } = this.runnerDeps(project.id, { gpuBreak: (at) => this.gpuBreak(project, at) });
     this.runSeq += 1;
     this.runOrder.set(project.id, this.runSeq);
+    if (project.series?.role === 'part') this.runSeries.set(project.id, project.series);
 
     // Past its last heavy step the run only mixes and renders: hand the heavy
     // lane to the next queued dub instead of holding it to the end (see
@@ -3420,6 +3454,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
         this.running.delete(project.id);
         this.workloads.delete(project.id);
         this.runOrder.delete(project.id);
+        this.runSeries.delete(project.id);
         this.deps.engines?.releaseHeavyLane(project.id);
         // Its next run starts with no turn on the card held from this one.
         this.deps.engines?.forgetOwner?.(project.id);

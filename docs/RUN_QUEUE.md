@@ -61,7 +61,12 @@ faster-whisper + Argos + VieNeu project still runs N-up.
 `scheduler/workload.ts` classifies a run from its settings alone (provider
 `requiresEnginePack` families + `originalAudioMode: 'replace-vocals'` +
 `forcedAlignment`/`diarize`), reading the same table the launcher uses so the
-two can never drift.
+two can never drift. Only the steps the run will do count: from the step it
+was asked to start at, else from the first step its saved pipeline has not
+finished (`resumeStepOf`; the runner skips the finished ones). A dub paused at
+its mix and put back in the queue (Pause all, an update) is a mix and a render.
+Classified from the beginning, such a re-render waited behind two dubs on the
+card as `gpu-turns` (claude-dubber, 2026-11-28).
 
 ### Enforcement is at the chokepoint, not by convention
 
@@ -91,7 +96,10 @@ series' analysis detected speakers on the processor and the card sat idle
   starts nothing else, and writes no engine off. Editor actions and previews
   are still refused, and fall back, as before.
 - **The order.** The dub that started first goes first. That is the
-  queue's order, so a series' parts go in their order. Owners without a rank
+  queue's order, so a series' parts go in their order; among the places a
+  series' running parts hold, they go by part number (`runRanks`,
+  `scheduler/startOrder.ts`), so a part retried or continued after its later
+  parts started is not put behind them. Owners without a rank
   go by when they began to wait. A waiter whose pack and model are still
   loaded may go ahead, so no 27B model is unloaded and loaded again between
   two dubs at the same step. It may pass the same waiter at most
@@ -238,6 +246,10 @@ ones, and what changed:
 - **After a backend crash** that the shell restarted it for, the dubs it
   interrupted continue by themselves, in the order they started
   (`reconcileQueue({ resumeInterrupted })`, the user's call on 2026-11-21).
+  They go back at the head of the queue, a series' parts in their order,
+  with the queue held until they are there: resumed beside the queue's own
+  start, they found the next parts already running ("each backend restart
+  started later parts first", claude-dubber, 2026-11-28).
   That is sound because every artifact is written atomically
   (`writeAtomically`, `writeJsonAtomic`). After a plain quit they wait, paused,
   for Continue.
@@ -253,6 +265,18 @@ ones, and what changed:
   one by one let the queue start the next. To update 0.22.2 the user took all
   33 waiting parts out of the queue, and each was then paused on its own
   (2026-11-28).
+- **A turn on the card lasts a dub's whole run of GPU steps, on purpose.**
+  claude-dubber's 2026-11-28 batch measured a 45-minute median wait for the
+  card and asked for turns at batch boundaries. Its one-minute samples show
+  the card in use through the waits: the holder was translating for 1,434
+  waited minutes, refining 695, aligning 230, voicing 84. Alignment's still
+  minutes are auto-fit's model calls, which report nothing until they end.
+  Shorter turns would not finish a batch sooner. While one dub holds the card,
+  the other does its processor steps (transcription, speakers, mix, render).
+  Cut turns would bring both dubs to those steps at once, with the card idle,
+  and add model loads. For the same reason, editor re-voicing still uses the
+  CPU build while a dub holds the card: a turn can last an hour, and a few
+  lines take seconds on the processor.
 - Taking turns on the card is not yet measured on the RTX 3050 / i5-13400F
   PC. Still to measure: speaker detection chunk times beside a second dub's
   GPU work, the model loads it saves or adds, and RAM with two heavy dubs

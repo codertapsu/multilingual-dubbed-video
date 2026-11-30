@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSpeakerId, nextSpeakerId, sanitizeSpeakerVoices, speakerNumber, summarizeSpeakers, voiceForLine } from './speakers.js';
+import { isSpeakerId, MAX_SPEAKER_VOICES, nextSpeakerId, sanitizeSpeakerVoices, speakerNumber, summarizeSpeakers, voiceForLine } from './speakers.js';
 
 describe('speakers', () => {
   it('knows the one speaker id format', () => {
@@ -39,6 +39,18 @@ describe('speakers', () => {
     ]);
     expect(sanitizeSpeakerVoices([])).toBeUndefined();
     expect(sanitizeSpeakerVoices('nope')).toBeUndefined();
+  });
+
+  it('holds a voice for every speaker id there is, not just the 100 detection finds', () => {
+    // Xuyen Khong labelled by its text: about 200 speakers (claude-dubber, finding #7).
+    const id = (n: number): string => `SPEAKER_${String(n).padStart(2, '0')}`;
+    const cast = Array.from({ length: 212 }, (_, n) => ({ speakerId: id(n), voiceId: `v${n}` }));
+    const kept = sanitizeSpeakerVoices(cast);
+    expect(kept).toHaveLength(212);
+    expect(kept?.find((v) => v.speakerId === 'SPEAKER_211')?.voiceId).toBe('v211');
+    // At most one per id from SPEAKER_00 to SPEAKER_999, the first ones sent kept.
+    const all = Array.from({ length: 1000 }, (_, n) => ({ speakerId: id(n), voiceId: 'x' }));
+    expect(sanitizeSpeakerVoices([...all, ...all])).toHaveLength(MAX_SPEAKER_VOICES);
   });
 
   it('lists speakers by how much they say', () => {

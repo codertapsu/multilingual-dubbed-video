@@ -33,7 +33,7 @@ diar_link.py, the script that rescued the field report's 10-hour drama
   smaller ones' prints are noisier and pulled the medians down by 0.15).
 - Prints from under `min_print_sec` of clean speech are too noisy to link by;
   each joins the nearest group afterwards, when close enough.
-- Past `max_speakers` (a project's speaker voices hold 100), the speakers who
+- Past `max_speakers` (the orchestrator's MAX_DETECTED_SPEAKERS, 100), the speakers who
   talk least merge into the nearest group OF THEIR GENDER: a minor woman's
   lines must not go to a man's voice.
 

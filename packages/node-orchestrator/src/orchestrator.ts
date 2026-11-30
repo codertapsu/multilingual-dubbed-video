@@ -419,6 +419,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   private runSeq = 0;
   /** The series part each running dub is, if it is one: a series' parts take the card in their order. */
   private readonly runSeries = new Map<string, SeriesInfo>();
+  /** Runs on the processor for the rest of their step (gpuBreak within it): see onProcessorNow. */
+  private readonly onProcessor = new Set<string>();
   /** Projects whose finished files are moving to another folder (setProjectOutputDir). */
   private readonly movingOutput = new Set<string>();
   /** Callers holding the queue (whileQueueHeld): while any does, nothing queued starts. */
@@ -506,8 +508,13 @@ export class LocalJobOrchestrator implements JobOrchestrator {
    * out and back in.
    */
   private gpuBreak(project: Project, at: GpuBreak): void {
+    if (!this.running.has(project.id)) return;
+    // The rest of a step on the processor (speaker detection after the
+    // transcript) until the next step starts: onProcessorNow.
+    if ('before' in at) this.onProcessor.delete(project.id);
+    else this.onProcessor.add(project.id);
     const w = this.workloads.get(project.id);
-    if (!w || !this.running.has(project.id)) return;
+    if (!w) return;
     const from = 'before' in at ? pipelineStepIndex(at.before) : pipelineStepIndex(at.within) + 1;
     // A series parent ends after speech-to-text: its parts dub the rest.
     const last = project.series?.role === 'parent' ? pipelineStepIndex('stt') : Infinity;
@@ -3184,6 +3191,16 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   }
 
   /** The steps of a queued or running dub that use a heavy engine (the download gate). */
+  /**
+   * Whether a run is on the processor for the rest of its step: detecting
+   * speakers after its transcript, say. Its step is heavy by its engines, and
+   * with the card unshared it still holds the card, yet no heavy engine works
+   * for it now (speaker detection's parallelism reads this, server.ts).
+   */
+  onProcessorNow(projectId: string): boolean {
+    return this.onProcessor.has(projectId);
+  }
+
   heavyStepsOf(projectId: string): readonly PipelineStepId[] {
     return this.workloads.get(projectId)?.heavySteps ?? [];
   }
@@ -3455,6 +3472,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
         this.workloads.delete(project.id);
         this.runOrder.delete(project.id);
         this.runSeries.delete(project.id);
+        this.onProcessor.delete(project.id);
         this.deps.engines?.releaseHeavyLane(project.id);
         // Its next run starts with no turn on the card held from this one.
         this.deps.engines?.forgetOwner?.(project.id);

@@ -12,7 +12,7 @@ import { saveSpeakerJob, speakerJobFile } from './pipeline/speakerJob.js';
 import type { DiarizationService } from './providers/diarization/sherpaDiarizationProvider.js';
 import { createServer } from './server.js';
 import { FakeMediaService, FakeTranslationProvider, FakeTtsProvider, createProjectInput, fakeMediaInfo, fakeRegistry, writeDummyVideo } from './test/fixtures.js';
-import { diarizationBudget, projectJobViews } from './transcriptJobs.js';
+import { diarizationBudget, projectJobViews, speakerPartsAtOnce } from './transcriptJobs.js';
 import { ProjectStore } from './workspace/projectStore.js';
 
 const MIN = 60_000;
@@ -72,6 +72,23 @@ describe("a project's jobs", () => {
     expect(diarizationBudget({ heavyLane: false, runs: [{ step: 'tts', heavy: true }], pressure: false })).toBe(1);
     expect(diarizationBudget({ heavyLane: false, runs: [{ step: 'render', heavy: false }], pressure: false })).toBe(1);
     expect(diarizationBudget({ heavyLane: false, runs: [], pressure: true })).toBe(1);
+  });
+
+  it('counts no dub detecting its own speakers as heavy work, even holding the card (claude-dubber, 2026-11-30)', () => {
+    const series = { projectId: 'xk', step: 'stt' as const, heavySteps: ['stt' as const] };
+    const onProcessor = (id: string): boolean => id === 'xk';
+    // The 27.8-hour join, alone, detecting its speakers: every part it likes.
+    expect(speakerPartsAtOnce({ laneOwner: undefined, runs: [series], onProcessor, pressure: false })).toBe(Number.POSITIVE_INFINITY);
+    // The card unshared: it still holds it, with no engine working for it.
+    expect(speakerPartsAtOnce({ laneOwner: 'xk', runs: [series], onProcessor, pressure: false })).toBe(Number.POSITIVE_INFINITY);
+    // Still transcribing (not on the processor yet): heavy.
+    expect(speakerPartsAtOnce({ laneOwner: 'xk', runs: [series], onProcessor: () => false, pressure: false })).toBe(1);
+    // Another dub voicing on the card, or an edit holding it: one part at a time.
+    const voicing = { projectId: 'sy', step: 'tts' as const, heavySteps: ['tts' as const] };
+    expect(speakerPartsAtOnce({ laneOwner: 'sy', runs: [series, voicing], onProcessor, pressure: false })).toBe(1);
+    expect(speakerPartsAtOnce({ laneOwner: 'editor:sy', runs: [series], onProcessor, pressure: false })).toBe(1);
+    // Memory short: one, whatever runs.
+    expect(speakerPartsAtOnce({ laneOwner: undefined, runs: [series], onProcessor, pressure: true })).toBe(1);
   });
 });
 

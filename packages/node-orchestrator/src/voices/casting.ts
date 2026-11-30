@@ -337,7 +337,12 @@ export function proposeCast(speakers: readonly CastSpeaker[], voices: readonly C
   const pinnedVoices = new Set((opts.pins ?? []).map((p) => p.voiceId));
   const usable = voices.filter((v) => v.gender && (v.kind === 'preset' || v.genderConfirmed) && !pinnedVoices.has(v.voiceId));
   const ordered = [...usable].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'profile' ? -1 : 1));
-  const soundalikes = findSoundalikes(usable, opts.soundalikeCosine);
+  // A clone named for a speaker by hand still speaks, so a built-in that
+  // sounds like it is still a soundalike. Pinned, the clone left `usable`, and
+  // built-in "Trúc Ly" (0.85 like the pinned "Nhỏ Ngọt Ngào") became a main
+  // voice of Thái Hư beside it (claude-dubber, 2026-11-30, finding #8).
+  const pinnedClones = voices.filter((v) => v.kind === 'profile' && v.gender && v.genderConfirmed && pinnedVoices.has(v.voiceId));
+  const soundalikes = findSoundalikes([...usable, ...pinnedClones], opts.soundalikeCosine);
   const soundalike = new Set(soundalikes.map((s) => s.voiceId));
   const assignments: CastAssignment[] = [];
   const defaults: Partial<Record<CastGender, string>> = {};
@@ -407,6 +412,15 @@ export function proposeCast(speakers: readonly CastSpeaker[], voices: readonly C
     }
     const cloneTakers = take(clones.length, character);
     if (cloneTakers.length > 0) mains.push(...pair(cloneTakers, clones.slice(0, cloneTakers.length), notes, gender));
+    // Said like the lead voices': in Thái Hư the sheet named one woman, the
+    // lead voice was hers, and four clones went unused without a word
+    // (claude-dubber, 2026-11-30, finding #8).
+    if (sheetNames && cloneTakers.length < clones.length) {
+      const unused = clones.slice(cloneTakers.length).map((v) => `"${v.name}"`);
+      notes.push(
+        `${unused.join(', ')}: your cloned voice(s) not used, as the character sheet names no more ${men} to give one. Speakers it does not name (they can be many people) are given built-in voices; name a character in the sheet (one entry per speaker id), or give a clone with a swap.`,
+      );
+    }
     const presetTakers = take(mainPresets.length, () => true);
     if (presetTakers.length > 0) mains.push(...pair(presetTakers, mainPresets.slice(0, presetTakers.length), notes, gender));
     assignments.push(...mains);

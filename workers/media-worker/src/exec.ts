@@ -317,9 +317,45 @@ export async function forceWavInputsAsync(args: readonly string[]): Promise<stri
   return forceWavInputs(args, (file) => wav.has(file));
 }
 
+/**
+ * The threads an ffmpeg run may use now, as the orchestrator's processor
+ * allocator says (system/cpuAllocator.ts there); undefined: ffmpeg's own
+ * choice, every core. The media worker runs inside the orchestrator, so the
+ * orchestrator sets it once (setFfmpegThreadLimit).
+ */
+let ffmpegThreadLimit: (() => number | undefined) | undefined;
+
+/** Set (or, with undefined, clear) what caps the threads of every ffmpeg run from now on. */
+export function setFfmpegThreadLimit(limit: (() => number | undefined) | undefined): void {
+  ffmpegThreadLimit = limit;
+}
+
+/**
+ * ffmpeg's arguments with its threads capped at `n`: the filter graphs (a
+ * render's scaling and subtitles, a mix's graph), each input's decoder, and
+ * the encoder of the output, the last argument. An uncapped render took every
+ * core beside TranslateGemma 27B, partly on the processor, and slowed it to
+ * under a token a second (2026-11-24). Arguments that choose their own threads
+ * are kept, and a command with no input (`-filters`) is left alone. Pure.
+ */
+export function withThreadLimit(args: readonly string[], n: number): string[] {
+  if (!args.includes('-i') || args.some((a) => a === '-threads' || a === '-filter_threads' || a === '-filter_complex_threads')) return [...args];
+  const threads = String(Math.max(1, Math.floor(n)));
+  const out = ['-filter_threads', threads, '-filter_complex_threads', threads];
+  for (const arg of args) {
+    if (arg === '-i') out.push('-threads', threads);
+    out.push(arg);
+  }
+  const last = out[out.length - 1]!;
+  if (last === '-' || !last.startsWith('-')) out.splice(out.length - 1, 0, '-threads', threads);
+  return out;
+}
+
 /** Run ffmpeg with an argv array. ENOENT -> FFMPEG_NOT_FOUND. */
 export async function runFfmpeg(args: string[], opts: RunOptions = {}): Promise<RunResult> {
-  return run(resolveFfmpegBinary(), await forceWavInputsAsync(args), 'FFMPEG_NOT_FOUND', opts);
+  const withWav = await forceWavInputsAsync(args);
+  const limit = ffmpegThreadLimit?.();
+  return run(resolveFfmpegBinary(), limit !== undefined && limit > 0 ? withThreadLimit(withWav, limit) : withWav, 'FFMPEG_NOT_FOUND', opts);
 }
 
 /** Run ffprobe with an argv array. ENOENT -> FFPROBE_NOT_FOUND. */

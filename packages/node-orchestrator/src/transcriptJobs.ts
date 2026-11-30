@@ -12,12 +12,11 @@
  * ({@link diarizationBudget}), wired into the provider in server.ts.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ActivityEntry, ActivityInitiator, ActivityState, PipelineStepId } from '@videodubber/shared';
+import type { ActivityEntry, ActivityInitiator, ActivityState } from '@videodubber/shared';
 import { formatClock } from './activity/history.js';
 import { activity } from './activity/registry.js';
 import type { LocalJobOrchestrator } from './orchestrator.js';
 import type { SpeakerJobView } from './pipeline/speakerJob.js';
-import { DISK_HEAVY_STEPS } from './providers/download/downloadGate.js';
 import type { ProjectStore } from './workspace/projectStore.js';
 
 /** One job of a project, as GET /projects/:id/jobs lists it. */
@@ -93,40 +92,6 @@ export function projectJobViews(
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, MAX_JOBS)
     .map(({ at: _at, ...v }) => v);
-}
-
-/**
- * How many parts of a speaker detection may run at once now: unlimited (the
- * engine's pool caps it) while the machine is otherwise idle, one while a
- * heavy step runs anywhere (the heavy lane is held, a dub is in a step of a
- * heavy engine or one that writes gigabytes: extract, mix, render) or the app
- * is short of memory. Pure.
- */
-export function diarizationBudget(input: { heavyLane: boolean; runs: readonly { step: PipelineStepId; heavy: boolean }[]; pressure: boolean }): number {
-  const busy = input.heavyLane || input.pressure || input.runs.some((r) => r.heavy || DISK_HEAVY_STEPS.has(r.step));
-  return busy ? 1 : Number.POSITIVE_INFINITY;
-}
-
-/**
- * {@link diarizationBudget} from the machine as it is: who holds the card,
- * each running dub's step and its heavy steps. A run on the processor for the
- * rest of its step (`onProcessor`: its own speaker detection, after the
- * transcript) is no heavy work, though its step counts as heavy by its
- * engines and, unshared, it still holds the card. Counted, the 27.8-hour
- * join's own detection ran its parts one at a time, ~2 of 16 threads busy on
- * an otherwise idle machine (claude-dubber, 2026-11-30). Pure.
- */
-export function speakerPartsAtOnce(input: {
-  laneOwner: string | undefined;
-  runs: readonly { projectId: string; step: PipelineStepId; heavySteps: readonly PipelineStepId[] }[];
-  onProcessor: (projectId: string) => boolean;
-  pressure: boolean;
-}): number {
-  return diarizationBudget({
-    heavyLane: input.laneOwner !== undefined && !input.onProcessor(input.laneOwner),
-    runs: input.runs.map((r) => ({ step: r.step, heavy: r.heavySteps.includes(r.step) && !input.onProcessor(r.projectId) })),
-    pressure: input.pressure,
-  });
 }
 
 export interface TranscriptJobRoutesDeps {

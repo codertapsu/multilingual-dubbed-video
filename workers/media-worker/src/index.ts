@@ -138,6 +138,8 @@ export {
   parseFfmpegEncoders,
   runFfmpeg,
   runFfprobe,
+  setFfmpegThreadLimit,
+  withThreadLimit,
   assertInputReadable,
   assertOutputWritable,
   type RunOptions,

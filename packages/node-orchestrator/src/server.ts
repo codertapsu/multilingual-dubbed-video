@@ -15,6 +15,7 @@ import { StructuredLog } from './diagnostics/logFiles.js';
 import { WarningInbox } from './diagnostics/warningInbox.js';
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
+import os from 'node:os';
 import { extname, join, parse as parsePath, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
@@ -68,6 +69,7 @@ import {
 import { buildInfo } from './buildInfo.js';
 import { HealthMonitor, installNativeCrashEvidence, takeRecoveredCrash } from './diagnostics/health.js';
 import { RunActivity } from './diagnostics/runActivity.js';
+import { cpuLoadOf, ffmpegThreads, lightSlots, speakerParts, type CpuLoad } from './system/cpuAllocator.js';
 import {
   downloadGate,
   effectiveDownloadPolicy,
@@ -105,7 +107,7 @@ import { RapidOcrProvider } from './providers/ocr/rapidOcrProvider.js';
 import { GpuHolds, parseHoldRequest } from './scheduler/gpuHolds.js';
 import { pauseQueueForUpdate, queueAfterUpdate } from './scheduler/updatePause.js';
 import { installedPackFiles } from './engines/installedFiles.js';
-import { registerTranscriptJobRoutes, speakerPartsAtOnce } from './transcriptJobs.js';
+import { registerTranscriptJobRoutes } from './transcriptJobs.js';
 import { EventBusRegistry } from './events.js';
 import { checkWorkersHealth } from './health.js';
 import { toHttpError } from './httpErrors.js';
@@ -385,6 +387,18 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // Windows only: every native engine pack needs the Microsoft Visual C++ runtime,
   // which a clean Windows does not have (vcRuntime.ts).
   const onWindows = process.platform === 'win32';
+  // The performance cores the engines run on, read once from the STT worker;
+  // the processor allocator below reads the last known count without waiting.
+  const performanceCores = performanceCoresFromSttWorker(config.sttWorkerUrl);
+  let knownPerformanceCores: number | undefined;
+  const performanceCoresNow = (): number | undefined => {
+    if (knownPerformanceCores === undefined) {
+      void performanceCores().then((n) => {
+        knownPerformanceCores = n;
+      });
+    }
+    return knownPerformanceCores;
+  };
   const engineManager =
     options.engineManager ??
     new EngineManager({
@@ -394,7 +408,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
         warn: (m) => console.warn(`[engines] ${m}`),
       },
       ...(onWindows ? { vcRuntimeState: () => systemVcDeps(() => undefined).detect() } : {}),
-      cpuThreads: performanceCoresFromSttWorker(config.sttWorkerUrl),
+      cpuThreads: performanceCores,
       logsDir,
       // A run that fell back to the CPU build says so (a warning on its step).
       onFallback: (f) => {
@@ -503,6 +517,23 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       busy: () => runActivity.anyRunning(),
     });
   health.start();
+  // The processor, shared between what runs at once (system/cpuAllocator.ts):
+  // the working engines first, then ffmpeg jobs and speaker detection's parts
+  // in what they leave. Called only once the orchestrator below is made.
+  const cpuLoadNow = (): CpuLoad => {
+    const waiting = new Set((engineManager.laneWaiters?.() ?? []).map((w) => w.owner));
+    const steps = runActivity.steps();
+    const holder = engineManager.heavyLaneOwner();
+    return cpuLoadOf({
+      logicalThreads: os.cpus().length,
+      engineThreads: performanceCoresNow(),
+      runs: [...steps].map(([projectId, step]) => ({ projectId, step })),
+      waitingForCard: (id) => waiting.has(id),
+      onProcessor: (id) => orchestrator.onProcessorNow(id),
+      otherCardHolder: holder !== undefined && !steps.has(holder) ? holder : undefined,
+    });
+  };
+  const lightSlotsNow = (): number => lightSlots(cpuLoadNow(), health.pressure());
   const lastWarningKey = new Map<string, string>();
   // Which step each dub is in (the download gate pauses downloads in heavy ones).
   bus.observe((projectId, event) => {
@@ -653,6 +684,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       bus,
       // Renders wait for a full dub beside them while the computer is short of breath.
       pressure: () => health.pressure(),
+      // Two mixes or renders at once while no engine works (system/cpuAllocator.ts).
+      lightSlots: () => lightSlotsNow(),
       separation,
       alignment,
       diarization,
@@ -688,6 +721,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       checkReadiness: async (project, fromStep) =>
         startModelDownloads(await checkProviderReadiness(project, readinessDeps(), fromStep)),
     });
+
+  // Every ffmpeg run of the in-process media worker within its share of the
+  // processor: an uncapped render beside TranslateGemma 27B, partly on the
+  // processor, slowed it to under a token a second (system/cpuAllocator.ts).
+  // Imported when needed, like the media service itself (createLazyMediaService).
+  void import('@videodubber/media-worker')
+    .then((m) => m.setFfmpegThreadLimit(() => ffmpegThreads(cpuLoadNow(), lightSlotsNow())))
+    .catch(() => undefined);
 
   // Re-establish the dubbing queue from disk: projects left `queued` re-enter in
   // their original order, and any project the app died on mid-run is demoted to
@@ -4072,19 +4113,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // edits the same lines. Prefer a route module of its own, registered here.
 
   // [routes: re-transcription and speaker detection]
-  // Speaker detection's parts run side by side only while no heavy step runs
-  // anywhere and memory is not short (plan 6.1); a re-transcription job's and a
-  // project's jobs are followed here (transcriptJobs.ts).
-  // A run detecting its own speakers is on the processor, not in a heavy
-  // step (speakerPartsAtOnce).
-  diarization.setParallelism(() =>
-    speakerPartsAtOnce({
-      laneOwner: engineManager.heavyLaneOwner(),
-      runs: [...runActivity.steps()].map(([projectId, step]) => ({ projectId, step, heavySteps: orchestrator.heavyStepsOf(projectId) })),
-      onProcessor: (projectId) => orchestrator.onProcessorNow(projectId),
-      pressure: health.pressure(),
-    }),
-  );
+  // Speaker detection runs as many parts side by side as the processor has
+  // room for after the working engines and ffmpeg jobs, one when memory is
+  // short (system/cpuAllocator.ts speakerParts); a run detecting its own
+  // speakers is on the processor, not an engine at work. A re-transcription
+  // job's and a project's jobs are followed here (transcriptJobs.ts).
+  diarization.setParallelism(() => {
+    const load = cpuLoadNow();
+    const pressure = health.pressure();
+    return speakerParts(load, lightSlots(load, pressure), pressure);
+  });
   registerTranscriptJobRoutes(app, { orchestrator, store, sendError });
 
 

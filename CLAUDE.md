@@ -482,3 +482,13 @@ previous binary. Verify the artifact (`GET /health` reports version + build stam
   without it, or for speaker detection, and keeps it into a GPU step. Through a hold, a dub
   that has used the card keeps it (`hasHeldLane`); one that has not waits. Editor actions and
   previews are still refused, and fall back.
+- **The processor is shared, not raced for** (`system/cpuAllocator.ts`; the user's rule, 2026-11-30:
+  use the machine fully when it has room, give a demanding job what it needs, never freeze it or
+  lower quality). The logical threads, less two for the system, go first to the engines working now
+  (a dub in an engine step, not waiting for the card nor detecting its own speakers; an edit holding
+  the card), each on the performance cores. Every ffmpeg run of the media worker is capped at its
+  share of what is left (`setFfmpegThreadLimit` / `withThreadLimit`): an uncapped render beside
+  TranslateGemma 27B once slowed it to under a token a second. Two mixes or renders run at once only
+  while no engine works anywhere (`lightSlots`), and speaker detection runs as many parts as fit
+  (`speakerParts`, one at least). The figures are cautious, to be tuned from measurements on the
+  user's PC with the queue paused.

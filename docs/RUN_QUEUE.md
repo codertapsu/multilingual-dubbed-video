@@ -115,6 +115,16 @@ series' analysis detected speakers on the processor and the card sat idle
   the card on for good no longer counts. Another app's hold keeps new heavy
   runs queued, and a second one waits as `pressure` while the computer is
   short of memory.
+- **The processor's share** (`system/cpuAllocator.ts`, 2026-11-30). Mixes
+  and renders (light-only runs) used to go one at a time (`LIGHT_LANE_SLOTS`).
+  Now the orchestrator's `lightSlots` gives two while no engine works
+  anywhere, one otherwise or under memory pressure. Every ffmpeg run is capped
+  at its share of the threads the working engines leave. Speaker detection
+  runs as many parts as fit in what the engines and the ffmpeg jobs leave,
+  instead of one whenever a heavy step ran anywhere. A dub's own speaker
+  detection is not an engine at work (`onProcessorNow`), though its step is
+  heavy by its engines: counted, the 27.8-hour join detected its speakers one
+  part at a time on an idle 16-thread PC.
 - **Lending.** The runner tells the orchestrator where a run stops using the
   card (`RunnerDeps.gpuBreak`, `GpuBreak`): before every step, and inside
   speech-to-text once the transcript and the checks that decode it again are

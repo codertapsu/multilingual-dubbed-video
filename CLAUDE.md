@@ -490,5 +490,12 @@ previous binary. Verify the artifact (`GET /health` reports version + build stam
   share of what is left (`setFfmpegThreadLimit` / `withThreadLimit`): an uncapped render beside
   TranslateGemma 27B once slowed it to under a token a second. Two mixes or renders run at once only
   while no engine works anywhere (`lightSlots`), and speaker detection runs as many parts as fit
-  (`speakerParts`, one at least). The figures are cautious, to be tuned from measurements on the
-  user's PC with the queue paused.
+  (`speakerParts`, one at least). Measured on the user's PC (2026-11-30, queue paused), the
+  figures stand. TranslateGemma 27B runs at 3.6 tokens/s alone and 2.2–2.4 beside any one other job
+  (a render capped at 4, 8 or not at all, one or two detection parts), because they share memory
+  and cores. The side job still finishes instead of waiting hours. A hardware-encoded render uses
+  about 3.2 cores whatever its cap, and two at once take 137 s against 168 s in turn. Speaker
+  detection runs each part in a worker process of its own (`vd_diarize/procpool.py`): sherpa-onnx
+  holds the GIL through a whole part, so the 0.19–0.24 thread pool ran its "parallel" parts one
+  after another. The workers join a Windows job object so they die with the engine (the
+  orchestrator's stop is TerminateProcess there), and stop after 5 idle minutes.

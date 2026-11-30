@@ -537,8 +537,10 @@ export const ENGINE_LAUNCH_SPECS: Record<string, EngineLaunchSpec> = {
     healthPath: '/languages',
     heavy: true,
   },
-  // Speaker detection (diarization-sherpa): CPU only, ~150 MB of RAM for its
-  // models, so light: it never takes the heavy lane from a voice or a model.
+  // Speaker detection (diarization-sherpa): CPU only, so light: it never takes
+  // the heavy lane from a voice or a model. Each part it runs at once is a
+  // worker process of up to ~700 MB, stopped after 5 idle minutes
+  // (vd_diarize/procpool.py).
   'speaker-diarization': {
     pythonModule: 'vd_diarize',
     args: ({ port }) => ['--port', String(port)],

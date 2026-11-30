@@ -16,8 +16,20 @@
  * Two incidents set this. An uncapped render beside TranslateGemma 27B, partly
  * on the processor, slowed it to under a token a second (2026-11-24). Speaker
  * detection ran one part at a time on an idle 16-thread machine (2026-11-30).
- * The figures are cautious, to be tuned from measurements on the user's PC
- * (16 threads, 6 performance cores, projects on a 2.5" hard disk). Pure.
+ *
+ * Measured on the user's PC (16 threads, 6 performance cores, projects on a
+ * 2.5" hard disk; 2026-11-30, queue paused), and the figures stand:
+ * - TranslateGemma 27B: 3.6 tokens/s alone, 2.2-2.4 beside any one other job
+ *   (a render capped at 4, at 8 or not at all; one or two detection parts).
+ *   They share memory and cores, so a smaller cap does not help it, and the
+ *   job beside it still finishes instead of waiting hours behind it.
+ * - A hardware-encoded render: 81-87 s on about 3.2 cores, capped or not; two
+ *   at once 137 s against 168 s in turn. The cap matters for a software encode
+ *   and where the engines leave few threads.
+ * - Speaker detection in worker processes (vd_diarize/procpool.py): 1, 2 and 4
+ *   parts at once made 0.54, 0.88 and 1.08 parts a minute; two beside the 27B
+ *   model cost it what one did.
+ * Pure.
  */
 
 /** What runs on the processor now. */
@@ -36,7 +48,7 @@ export interface CpuLoad {
 export const SYSTEM_RESERVE_THREADS = 2;
 /** An ffmpeg job never gets fewer: a render's decoding and its subtitles need two. */
 export const MIN_FFMPEG_THREADS = 2;
-/** One part of speaker detection: a model pair of the engine's pool runs on three (vd_diarize/pool.py). */
+/** One part of speaker detection: each pair of the engine's pool, in a worker process of its own, runs on three (vd_diarize/pool.py). */
 export const SPEAKER_PART_THREADS = 3;
 /** Mixes and renders at once at most: two capped ffmpeg jobs share the machine; a third would mostly wait on the disk. */
 export const MAX_LIGHT_SLOTS = 2;

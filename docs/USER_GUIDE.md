@@ -194,10 +194,14 @@ loudness. Videos dubbed before 0.23.1 get the new mix when you render them again
 
 Every translated line is checked for what a voice cannot say well: Chinese
 letters or a pinyin name left in a Vietnamese line ("Kunlun" where the voice
-needs "Côn Lôn"), a line with no tone marks, a "thầy/cô" that offers two words,
-an untranslated line, and a name read character by character into something
-else for Vietnamese viewers (东洋, Japan, as "Đông Dương", which is Indochina;
-香江 as "Hương Giang" instead of Hồng Kông; 妈祖 as "Mã Tổ"). A failing line is repaired by the review model or the
+needs "Côn Lôn"), a Japanese name left in rōmaji ("Tanaka" where a Chinese
+drama's dub says "Điền Trung", for 田中), a line whose tone marks were dropped,
+a "thầy/cô" that offers two words, an untranslated line, and a name read
+character by character into something else for Vietnamese viewers (东洋, Japan,
+as "Đông Dương", which is Indochina; 香江 as "Hương Giang" instead of Hồng Kông;
+妈祖 as "Mã Tổ" or "Mẫu Tổ"). Names the world writes in Latin letters
+(Eisenhower, Satan, Hiroshima, Nagasaki, the Zero fighter) are left as they
+are, and so is a line whose words need no mark ("Anh em xung quanh"). A failing line is repaired by the review model or the
 Gemma chat model during translation, and once more just before any voice is
 made, this time told exactly which words are wrong and how the character sheet
 writes the names in it. A line that still fails is voiced as it is and listed

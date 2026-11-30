@@ -47,6 +47,13 @@ describe('checkDubLine — the lines a zh→vi audit found shipping (2026-11)', 
     expect(checkDubLine('Anh ta la ai vay', zhVi('他是谁'))).toEqual(['no-diacritics']);
     // Three bare words are fine ("Anh ta đâu" style lines are common).
     expect(checkDubLine('Anh ta cho', zhVi('他给'))).toEqual([]);
+    expect(checkDubLine('Toi khong biet gi ca', zhVi('我什么都不知道'))).toEqual(['no-diacritics']);
+  });
+
+  it('passes real Vietnamese that needs no mark in the whole line (claude-dubber, 2026-11-28)', () => {
+    for (const line of ['Anh em xung quanh.', 'Con xin anh tha', 'Anh em xung quanh OK']) {
+      expect(checkDubLine(line, zhVi('周围的兄弟们')), line).toEqual([]);
+    }
   });
 
   it('flags untranslated lines: empty, or the source echoed back', () => {
@@ -132,6 +139,23 @@ describe('pinyin detection', () => {
   it('leaves acronyms, laughter and diacritic words alone', () => {
     for (const t of ['CEO', 'TV', 'haha', 'hehehe', 'Bắc', 'Ngộ']) expect(isPinyinToken(t), t).toBe(false);
   });
+
+  it('leaves names the world writes in Latin letters, though they read as pinyin (claude-dubber, 2026-11-28)', () => {
+    for (const [line, source] of [
+      ['Tướng Eisenhower đã đến.', '艾森豪威尔将军来了'],
+      ['Đồ quỷ Satan!', '你这个撒旦'],
+      ['Hiroshima và Nagasaki đã bị ném bom.', '广岛和长崎被轰炸了'],
+      ['Máy bay Zero bay tới rồi.', '零式战机来了'],
+      ['Ở Osaka có người chờ ta.', '在大阪有人等我们'],
+    ]) {
+      expect(checkDubLine(line, zhVi(source)), line).toEqual([]);
+    }
+  });
+
+  it('still flags a Japanese person named in rōmaji: Hán-Việt is wanted (田中 → Điền Trung)', () => {
+    expect(checkDubLine('Tanaka đến rồi.', zhVi('田中来了'))).toEqual(['pinyin']);
+    expect(checkDubLine('Đại tá Yamamoto ra lệnh.', zhVi('山本大佐下令'))).toEqual(['pinyin']);
+  });
 });
 
 describe('scoring and picking candidates', () => {
@@ -167,6 +191,8 @@ describe('a name read into something else (claude-dubber, Phong Thủy Thiên S�
     expect(checkDubLine('Năm đó ở Hương Giang, ta mới hai mươi tuổi', zhVi('那年在香江，我才二十岁'))).toEqual(['wrong-name']);
     expect(checkDubLine('Xin mã tổ phù hộ', zhVi('请妈祖保佑'))).toEqual(['wrong-name']);
     expect(checkDubLine('Mụ Tổ hiển linh rồi', zhVi('媽祖顯靈了'))).toEqual(['wrong-name']);
+    // Beside "Ma Tổ" in two lines of Phong Thủy Thiên Sư part 23 (claude-dubber, 2026-11-28).
+    expect(checkDubLine('Mẫu Tổ nương nương phù hộ', zhVi('妈祖娘娘保佑'))).toEqual(['wrong-name']);
   });
 
   it('passes the established names, and "Đông Dương" where the source means it', () => {
@@ -204,5 +230,11 @@ describe('the words at fault (the second repair names them)', () => {
   it('only for the checks that failed; a unit rate is no hedge', () => {
     expect(wordsAtFault('Chạy 60 km/h với Kunlun', ctx, ['alternatives'])).toEqual([]);
     expect(wordsAtFault('Toi khong biet', ctx, ['no-diacritics'])).toEqual([]);
+  });
+  it('a pinyin name with the romanized words beside it, never the Vietnamese ones (claude-dubber, 2026-11-28)', () => {
+    const jp = { sourceText: '神木一太郎来了', sourceLanguage: 'zh', targetLanguage: 'vi-VN' };
+    expect(wordsAtFault('Ông Shinomoki Itaro đến rồi.', jp, ['pinyin'])).toEqual(['Shinomoki Itaro']);
+    expect(wordsAtFault('Anh Tanaka, đi thôi.', jp, ['pinyin'])).toEqual(['Tanaka']);
+    expect(wordsAtFault('Tanaka và Osaka.', jp, ['pinyin'])).toEqual(['Tanaka']);
   });
 });

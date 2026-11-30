@@ -267,6 +267,39 @@ const VI_LATIN_LOANWORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Names a Vietnamese line writes in Latin letters, as the world does, that
+ * read as pinyin: people and places of the West, the cities of Japan, the
+ * words of a war film. Flagged, "Eisenhower", "Satan", "Hiroshima",
+ * "Nagasaki" and the "Zero" fighter of Phong Thủy Thiên Sư (claude-dubber,
+ * 2026-11-28) were sent to a repair told to write them in Hán-Việt. Each
+ * was measured to segment as pinyin. A Japanese PERSON's name in rōmaji is
+ * not here: in a Chinese drama it takes the Hán-Việt reading of its
+ * characters (田中 → Điền Trung, never "Tanaka"), as the user's fixes did;
+ * nor the ambiguous surnames that are also brands (Suzuki, Kawasaki), nor a
+ * word a Chinese line may have left in pinyin ("Mama" for 妈妈).
+ */
+const VI_LATIN_NAMES: ReadonlySet<string> = new Set([
+  // People and figures.
+  'anna', 'diana', 'eisenhower', 'jane', 'julia', 'kate', 'lena', 'lenin', 'linda', 'lisa', 'maria', 'mike', 'nina',
+  'peter', 'rose', 'sara', 'satan', 'sofia', 'tina',
+  // Japan's cities and places.
+  'fukuoka', 'hiroshima', 'jima', 'kagoshima', 'kanagawa', 'kobe', 'nagasaki', 'nagoya', 'nara', 'okinawa', 'osaka',
+  'sasebo', 'sendai', 'shikoku', 'shizuoka', 'yokohama', 'yokosuka',
+  // The world's.
+  'angola', 'berlin', 'canada', 'chile', 'cuba', 'kenya', 'manila', 'mexico', 'milan', 'monaco', 'napoli', 'nigeria',
+  'panama', 'peru', 'roma', 'saipan', 'singapore', 'somalia', 'tanzania',
+  // Words and brands.
+  'amen', 'casio', 'emoji', 'geisha', 'hitachi', 'judo', 'kamikaze', 'karate', 'kimono', 'origami', 'sakura', 'sanyo',
+  'seiko', 'sumo', 'toshiba', 'wasabi', 'zero',
+]);
+
+/** A word a Vietnamese line may write in Latin letters (a loanword, or a name the world writes so). */
+function isLatinWordOfVietnamese(word: string): boolean {
+  const lower = word.toLowerCase();
+  return VI_LATIN_LOANWORDS.has(lower) || VI_LATIN_NAMES.has(lower);
+}
+
+/**
  * True when a Vietnamese line carries a pinyin NAME. Names are capitalized;
  * a hyphenated transliteration ("Na-er-gơ") counts as one name from its
  * capitalized head. A pinyin-only tone mark is pinyin wherever it is.
@@ -286,10 +319,39 @@ function pinyinNames(line: string): string[] {
     }
     const head = parts[0];
     if (!head || head[0] === head[0]!.toLowerCase()) continue; // "chơi game": a loanword, not a name
-    if (parts.length === 1 && VI_LATIN_LOANWORDS.has(head.toLowerCase())) continue;
+    if (parts.length === 1 && isLatinWordOfVietnamese(head)) continue;
     if (parts.some(isPinyinToken)) names.push(compound);
   }
   return names;
+}
+
+/**
+ * The pinyin names of a line, each with the romanized words written beside
+ * it: "Shinomoki Itaro" is one name, though only "Shinomoki" segments as
+ * pinyin. A repair told only "Shinomoki" could keep "Itaro". A neighbour
+ * joins when it is capitalized, plain ASCII, and neither a Vietnamese
+ * syllable ("Ông", "Anh") nor a word Vietnamese writes in Latin letters.
+ */
+function pinyinNameRuns(line: string): string[] {
+  const text = line.normalize('NFC');
+  const flagged = new Set(pinyinNames(text));
+  if (flagged.size === 0) return [];
+  const words = [...text.matchAll(/[\p{L}\p{M}-]+/gu)].map((m) => ({ word: m[0], start: m.index, end: m.index + m[0].length }));
+  const romanized = (w: string): boolean =>
+    /^[A-Z][a-z]+$/.test(w) && !isPlausibleVietnameseSyllable(w.toLowerCase()) && !isLatinWordOfVietnamese(w);
+  const joins = (i: number): boolean => flagged.has(words[i]!.word) || romanized(words[i]!.word);
+  const spaceBetween = (a: number, b: number): boolean => /^ +$/.test(text.slice(words[a]!.end, words[b]!.start));
+  const runs: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    if (!flagged.has(words[i]!.word)) continue;
+    let from = i;
+    let to = i;
+    while (from > 0 && spaceBetween(from - 1, from) && joins(from - 1)) from--;
+    while (to < words.length - 1 && spaceBetween(to, to + 1) && joins(to + 1)) to++;
+    runs.push(text.slice(words[from]!.start, words[to]!.end));
+    i = to;
+  }
+  return runs;
 }
 
 /**
@@ -308,7 +370,7 @@ export function wordsAtFault(text: string, ctx: LineCheckContext, flags: readonl
       if ([...scriptsIn(word)].some((s) => wrong.has(s))) out.push(word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''));
     }
   }
-  if (flags.includes('pinyin')) out.push(...pinyinNames(line));
+  if (flags.includes('pinyin')) out.push(...pinyinNameRuns(line));
   if (flags.includes('wrong-name')) out.push(...misreadNames(ctx.sourceText, line));
   if (flags.includes('alternatives')) {
     for (const m of line.matchAll(ALTERNATIVES_RE)) {
@@ -320,6 +382,29 @@ export function wordsAtFault(text: string, ctx: LineCheckContext, flags: readonl
 
 /** Any Latin letter beyond ASCII — Vietnamese tones/hooks/breves, đ. */
 const VI_DIACRITIC_RE = /[À-ɏḀ-ỿ]/u;
+
+/**
+ * Frequent words that are written with marks in all but rare senses: "la"
+ * is "là", "khong" "không", "toi" "tôi", "di" "đi". In a line with no marks
+ * at all, one of them says the marks were dropped. Words often right as they
+ * are ("anh", "em", "ta", "con", "ai", "ra", "qua", "nay", "do", "ma") and
+ * names ("Minh") are not here.
+ */
+const VI_USUALLY_MARKED: ReadonlySet<string> = new Set([
+  'bo', 'ca', 'chua', 'co', 'cua', 'cung', 'da', 'dang', 'day', 'den', 'di', 'gio', 'khong', 'la', 'lai', 'lam', 'me',
+  'mot', 'nao', 'nhe', 'nhu', 'nhung', 'nua', 'ong', 'roi', 'thi', 'toi', 'tren', 'va', 'vao', 'vay', 've', 'voi',
+]);
+
+/**
+ * Whether a word of a line with no marks says the marks are missing: no
+ * unmarked Vietnamese syllable spells it ("biet", "know"), or it is one of
+ * {@link VI_USUALLY_MARKED}. Acronyms ("OK", "TV") say nothing.
+ */
+function marksMissingIn(word: string): boolean {
+  if (word.length <= 5 && word === word.toUpperCase()) return false;
+  const lower = word.toLowerCase();
+  return VI_USUALLY_MARKED.has(lower) || !isPlausibleVietnameseSyllable(lower);
+}
 
 /** A slash between two words: a hedge ("thầy/cô", "anh/chị"), not a fraction. */
 const ALTERNATIVES_RE = /([\p{L}\p{M}]+)\s*\/\s*([\p{L}\p{M}]+)/gu;
@@ -361,8 +446,13 @@ export function checkDubLine(text: string | undefined, ctx: LineCheckContext): Q
     flags.push('wrong-name');
   }
   if (target === 'vi') {
+    // Real Vietnamese can need no mark in a whole line ("Anh em xung
+    // quanh.", flagged in Phong Thủy Thiên Sư, claude-dubber 2026-11-28):
+    // only a word that says they were dropped counts.
     const words = latinWords(line);
-    if (words.length >= 4 && !words.some((w) => VI_DIACRITIC_RE.test(w))) flags.push('no-diacritics');
+    if (words.length >= 4 && !words.some((w) => VI_DIACRITIC_RE.test(w)) && words.some(marksMissingIn)) {
+      flags.push('no-diacritics');
+    }
   }
   if (hasAlternatives(line)) flags.push('alternatives');
   return flags;
@@ -414,8 +504,10 @@ export function describeFlags(flags: readonly QualityFlag[], targetLanguage: str
           ? 'it contains characters that are not Vietnamese (Chinese/Japanese/Korean/Thai/Cyrillic) — write every name in Hán-Việt with Vietnamese letters'
           : 'it contains characters from a script the target language is not written in';
       case 'pinyin':
+        // A Japanese name in rōmaji too: told only "pinyin", the second try
+        // kept "Tanaka" and "Shinomoki Itaro" (claude-dubber, 2026-11-28).
         return vi
-          ? 'it contains a pinyin (romanized Chinese) name — use its Hán-Việt reading instead (e.g. 长安 → Trường An, never "Chang\'an")'
+          ? 'it contains a romanized name (pinyin, or a Japanese name in rōmaji) — write it as the Hán-Việt reading of the name\'s Chinese characters in the source (长安 → Trường An, never "Chang\'an"; 田中 → Điền Trung, never "Tanaka"; 山本 → Sơn Bản, never "Yamamoto")'
           : 'it contains a pinyin (romanized Chinese) name — use the standard target-language form';
       case 'no-diacritics':
         return 'it has no Vietnamese diacritics at all — it must be natural Vietnamese with full tone marks';

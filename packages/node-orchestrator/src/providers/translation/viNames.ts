@@ -17,7 +17,8 @@ export const VI_ESTABLISHED_NAMES: readonly {
 }[] = [
   { source: '东洋', variants: ['東洋'], use: 'Nhật Bản (or Đông Doanh)', never: ['Đông Dương'], because: 'Indochina' },
   { source: '香江', use: 'Hồng Kông', never: ['Hương Giang'], because: 'the river of Huế' },
-  { source: '妈祖', variants: ['媽祖'], use: 'Ma Tổ (or Thiên Hậu)', never: ['Mã Tổ', 'Mụ Tổ'] },
+  // "Mẫu Tổ" stood beside "Ma Tổ" in two lines of part 23 (claude-dubber, 2026-11-28).
+  { source: '妈祖', variants: ['媽祖'], use: 'Ma Tổ (or Thiên Hậu)', never: ['Mã Tổ', 'Mụ Tổ', 'Mẫu Tổ'] },
 ];
 
 /** Each established name as a prompt reads it: `东洋 → Nhật Bản (or Đông Doanh), never "Đông Dương" (Indochina)`. Pure. */

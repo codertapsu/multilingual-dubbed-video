@@ -301,7 +301,7 @@ const editableSettings = z
       .describe("Use the subtitles the site published (Bilibili CC/AI) as the transcript when the download has them in the spoken language: much faster than speech-to-text."),
     speakerVoices: z
       .array(z.object({ speakerId: z.string().regex(/^SPEAKER_\d{2,3}$/), voiceId: z.string() }))
-      .max(100)
+      .max(1000)
       .describe(
         'The voice of each speaker ("SPEAKER_00"…, as get_transcript shows them), replacing the whole table; [] clears it. A line\'s own voice still wins. Lines whose voice this changes need regenerate_voices.',
       ),

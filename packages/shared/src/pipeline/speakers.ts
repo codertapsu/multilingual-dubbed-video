@@ -66,7 +66,7 @@ export function voiceForLine(line: { voiceId?: string; speakerId?: string }, set
   return settings.ttsVoiceId;
 }
 
-/** Speaker genders a client may set: valid ids, male or female, at most 1000. Undefined when none. */
+/** Speaker genders a client may set: valid ids, male or female, at most 1000 (every id there is). Undefined when none. */
 export function sanitizeSpeakerGenders(input: unknown): Record<string, 'female' | 'male'> | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
   const out: Record<string, 'female' | 'male'> = {};
@@ -81,13 +81,24 @@ export function sanitizeSpeakerGenders(input: unknown): Record<string, 'female' 
 }
 
 /**
+ * The most speakers a project's voice table holds: every id from SPEAKER_00
+ * to SPEAKER_999, as many as its genders. It held 100, the most speaker
+ * detection finds, until speakers set by hand went past it: Xuyên Không's
+ * lines labelled by their text came to about 200 speakers, and a cast past
+ * the 100th dropped the rest to their gender's default voice (claude-dubber,
+ * 2026-11-30, finding #7).
+ */
+export const MAX_SPEAKER_VOICES = 1000;
+
+/**
  * The speaker → voice table a client may set: valid ids only, one entry per
- * speaker (the last wins), at most 100. Undefined when nothing valid is left.
+ * speaker (the last wins), at most MAX_SPEAKER_VOICES, in the order given
+ * (a cast sends its most-heard first). Undefined when nothing valid is left.
  */
 export function sanitizeSpeakerVoices(input: unknown): { speakerId: string; voiceId: string }[] | undefined {
   if (!Array.isArray(input)) return undefined;
   const bySpeaker = new Map<string, string>();
-  for (const item of input.slice(0, 1000)) {
+  for (const item of input.slice(0, 4 * MAX_SPEAKER_VOICES)) {
     const speakerId = (item as { speakerId?: unknown } | null)?.speakerId;
     const voiceId = (item as { voiceId?: unknown } | null)?.voiceId;
     if (!isSpeakerId(speakerId) || typeof voiceId !== 'string') continue;
@@ -95,7 +106,7 @@ export function sanitizeSpeakerVoices(input: unknown): { speakerId: string; voic
     if (voice === '' || voice.length > 200) continue;
     bySpeaker.set(speakerId, voice);
   }
-  const out = [...bySpeaker].slice(0, 100).map(([speakerId, voiceId]) => ({ speakerId, voiceId }));
+  const out = [...bySpeaker].slice(0, MAX_SPEAKER_VOICES).map(([speakerId, voiceId]) => ({ speakerId, voiceId }));
   return out.length > 0 ? out.sort((a, b) => a.speakerId.localeCompare(b.speakerId)) : undefined;
 }
 

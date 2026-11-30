@@ -377,6 +377,7 @@ export {
 } from './pipeline/state.js';
 export type { StepPatch } from './pipeline/state.js';
 export {
+  MAX_SPEAKER_VOICES,
   SPEAKER_ID_RE,
   isSpeakerId,
   nextSpeakerId,

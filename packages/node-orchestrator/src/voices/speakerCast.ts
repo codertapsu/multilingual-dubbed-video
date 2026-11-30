@@ -339,8 +339,9 @@ export function withSwaps(
 
 /**
  * The settings a cast writes: a voice for EVERY speaker it placed, the minor
- * ones included (a pool cannot be one default; the table holds the 100
- * speakers detection can find, most heard first should it ever overflow),
+ * ones included (a pool cannot be one default; the table holds every
+ * speaker id there is, MAX_SPEAKER_VOICES, most heard first should it ever
+ * overflow),
  * the genders, and the default voice per gender, the pool's first voice, for
  * a speaker detected later. A gender with speakers but no pool voice gets its
  * default cleared ('') rather than left on a clone. A speaker of unknown

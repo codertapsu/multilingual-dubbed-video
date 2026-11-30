@@ -146,7 +146,12 @@ export const ONE_PASS_MAX_MS = 20 * 60_000;
 export const DIARIZATION_CHUNK_MS = 10 * 60_000;
 /** A last part shorter than this rides with the one before (10 min + 40 s is one part). */
 const MIN_LAST_CHUNK_MS = 2 * 60_000;
-/** A project's speaker voices hold 100 (sanitizeSpeakerVoices): the rest merge by gender and voice. */
+/**
+ * Speaker detection keeps at most this many speakers: past them, the least
+ * heard merge into the nearest of their gender (vd_diarize/linking.py). The
+ * voice table held 100 when this was set; it holds every id now
+ * (MAX_SPEAKER_VOICES), for speakers set by hand.
+ */
 export const MAX_DETECTED_SPEAKERS = 100;
 /** Prints from less clean speech than this are too noisy to link by; they join a group afterwards. */
 const MIN_PRINT_SEC = 3;

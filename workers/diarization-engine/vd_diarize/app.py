@@ -2,9 +2,10 @@
 
   GET  /health                         {"ok": true, "version", "models": {...},
                                         "threads", "pool", "busy"}
-     `pool`: how many requests run side by side (pool.py); the orchestrator
-     sends that many parts of a long detection at once when the machine is
-     otherwise idle. `threads`: the threads of each.
+     `pool`: how many requests run side by side, each in a worker process
+     of its own (procpool.py); the orchestrator sends at most that many parts
+     of a long detection at once, as many as the processor has room for
+     (system/cpuAllocator.ts `speakerParts`). `threads`: the threads of each.
   POST /diarize {audioPath, threshold?, numSpeakers?, withSpeakers?}
        -> {"turns": [{"startMs", "endMs", "speaker"}], "speakers", "processMs",
            "speakerInfo"?: [{"speaker", "sec", "printSec", "print", "f0Hz",
@@ -39,29 +40,30 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 import wave
-from typing import Optional
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__
-from .core import (
-    AudioTooLong,
-    Diarizer,
-    Embedder,
-    model_paths,
-    read_audio_window,
-    read_wav_16k_mono,
-    read_wav_window,
-    wav_duration_ms,
+from .core import AudioTooLong, model_paths, wav_duration_ms
+from .jobs import (
+    BadAudio,
+    ChunkJob,
+    DiarizeJob,
+    EmbedJob,
+    diarize_chunk as chunk_job,
+    diarize_whole,
+    embed_recording,
+    make_sherpa_pair,
+    print_json,
 )
-from .gender import genders
 from .linking import LinkItem, link_speakers
-from .pool import ModelPool, plan_from_environment
-from .prints import profile_json, recording_voice, speaker_profiles
+from .pool import PairPool, plan_from_environment
+from .procpool import ProcessPool
 
 # The threshold measured for the pack's embedding model, ERes2Net (Phase 0,
 # 0.6-diarization; the orchestrator's DIARIZATION_EMBEDDING says why). The
@@ -72,26 +74,36 @@ DEFAULT_THRESHOLD = float(os.environ.get("VD_DIARIZE_THRESHOLD", "0.7"))
 # The orchestrator goes to chunks from 20 minutes; past an hour a single pass
 # is refused outright instead of failing hours later.
 ONE_PASS_MAX_MS = 60 * 60_000
-# /embed is for a short recording read whole into memory: a preview, a clip.
-EMBED_MAX_MS = 10 * 60_000
 
-
-app = FastAPI(title="VideoDubber speaker diarization", version=__version__)
 # FastAPI runs these handlers on a thread pool. A loaded model serves one
-# request at a time, so each request borrows a pair of its own (pool.py): up
-# to four parts of a long detection run side by side, where one lock used to
-# queue every request behind the one before.
-_pool: Optional[ModelPool[Diarizer, Embedder]] = None
+# request at a time, so each request runs its job on a pair of its own, in a
+# process of its own (procpool.py): sherpa-onnx holds the GIL through a whole
+# diarization, so pairs in threads still ran one after another.
+_pool: Optional[PairPool] = None
 _pool_lock = threading.Lock()
 
 
-def pool() -> ModelPool[Diarizer, Embedder]:
+def pool() -> PairPool:
     global _pool
     with _pool_lock:
         if _pool is None:
             plan = plan_from_environment()
-            _pool = ModelPool(plan.pairs, plan.threads, lambda threads: (Diarizer(threads), Embedder(threads)))
+            _pool = ProcessPool(plan.pairs, plan.threads, make_sherpa_pair)
         return _pool
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    # The workers go with the engine (procpool.py says how on Windows).
+    with _pool_lock:
+        running = _pool
+    close = getattr(running, "close", None)
+    if close is not None:
+        close()
+
+
+app = FastAPI(title="VideoDubber speaker diarization", version=__version__, lifespan=_lifespan)
 
 
 class DiarizeRequest(BaseModel):
@@ -142,14 +154,6 @@ class LinkRequest(BaseModel):
     cannotLinkSim: Optional[float] = Field(default=None, gt=-1.0, lt=1.0)
 
 
-def _turn_json(t, offset_ms: int = 0) -> dict:
-    return {"startMs": t.start_ms + offset_ms, "endMs": t.end_ms + offset_ms, "speaker": t.speaker}
-
-
-def _print_json(vec: Optional[np.ndarray]) -> list[float]:
-    return [round(float(v), 6) for v in vec] if vec is not None else []
-
-
 @app.get("/health")
 def health() -> dict:
     seg, emb = model_paths()
@@ -173,40 +177,15 @@ def diarize(req: DiarizeRequest) -> dict:
                 status_code=413,
                 detail="audio too long for one pass: detect it in chunks (POST /diarize-chunk, then /link)",
             )
-        samples = read_wav_16k_mono(req.audioPath)
-    except (ValueError, EOFError) as exc:
+    except (ValueError, EOFError, wave.Error) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if samples.size == 0:
-        return {"turns": [], "speakers": 0, "processMs": 0, **({"speakerInfo": []} if req.withSpeakers else {})}
     threshold = req.threshold if req.threshold is not None else DEFAULT_THRESHOLD
-    t0 = time.perf_counter()
     try:
-        with pool().borrow() as (diarizer, embedder):
-            turns, _ = diarizer.run(samples, threshold, req.numSpeakers)
-            profiles = speaker_profiles(samples, turns, embedder.embed) if req.withSpeakers else []
+        return pool().call(diarize_whole, DiarizeJob(req.audioPath, threshold, req.numSpeakers, req.withSpeakers))
+    except BadAudio as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    body: dict = {
-        "turns": [_turn_json(t) for t in turns],
-        "speakers": len({t.speaker for t in turns}),
-    }
-    if req.withSpeakers:
-        found = genders([p.print for p in profiles], [p.f0_hz for p in profiles], [p.low_share for p in profiles], [p.sec for p in profiles])
-        body["speakerInfo"] = [
-            {
-                "speaker": p.local,
-                "sec": round(p.sec, 2),
-                "printSec": round(p.print_sec, 2),
-                "print": _print_json(p.print),
-                "f0Hz": p.f0_hz,
-                "lowShare": p.low_share,
-                "gender": g.label,
-                "genderConfidence": g.confidence,
-            }
-            for p, g in zip(profiles, found)
-        ]
-    body["processMs"] = int((time.perf_counter() - t0) * 1000)
-    return body
 
 
 @app.post("/diarize-chunk")
@@ -215,33 +194,23 @@ def diarize_chunk(req: ChunkRequest) -> dict:
         raise HTTPException(status_code=400, detail="audioPath does not exist")
     if req.endMs <= req.startMs:
         raise HTTPException(status_code=400, detail="endMs must be after startMs")
-    try:
-        samples = read_wav_window(req.audioPath, req.startMs, req.endMs)
-    except (ValueError, EOFError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    t0 = time.perf_counter()
-    # Under a second there is no speaker to tell apart (diar_chunks.py).
-    if samples.size < 16_000:
-        return {"turns": [], "speakers": [], "processMs": 0}
     threshold = req.threshold if req.threshold is not None else DEFAULT_THRESHOLD
+    job = ChunkJob(
+        req.audioPath,
+        req.startMs,
+        req.endMs,
+        threshold,
+        req.numSpeakers,
+        max_pieces=req.maxPrintPieces,
+        max_piece_ms=int(req.maxPieceSec * 1000),
+        max_print_ms=int(req.maxPrintSec * 1000),
+    )
     try:
-        with pool().borrow() as (diarizer, embedder):
-            turns, _ = diarizer.run(samples, threshold, req.numSpeakers)
-            profiles = speaker_profiles(
-                samples,
-                turns,
-                embedder.embed,
-                max_pieces=req.maxPrintPieces,
-                max_piece_ms=int(req.maxPieceSec * 1000),
-                max_print_ms=int(req.maxPrintSec * 1000),
-            )
+        return pool().call(chunk_job, job)
+    except BadAudio as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {
-        "turns": [_turn_json(t, req.startMs) for t in turns],
-        "speakers": [profile_json(p) for p in profiles],
-        "processMs": int((time.perf_counter() - t0) * 1000),
-    }
 
 
 @app.post("/embed")
@@ -251,14 +220,11 @@ def embed(req: EmbedRequest) -> dict:
     if req.startMs is not None and req.endMs is not None and req.endMs <= req.startMs:
         raise HTTPException(status_code=400, detail="endMs must be after startMs")
     try:
-        audio = read_audio_window(req.audioPath, req.startMs, req.endMs, max_ms=EMBED_MAX_MS)
+        return pool().call(embed_recording, EmbedJob(req.audioPath, req.startMs, req.endMs))
     except AudioTooLong as exc:
         raise HTTPException(status_code=413, detail=f"too long to embed whole ({exc}): send a window") from exc
-    except (ValueError, EOFError, wave.Error) as exc:
+    except BadAudio as exc:
         raise HTTPException(status_code=400, detail=f"not a PCM WAV file: {exc}") from exc
-    try:
-        with pool().borrow() as (_, embedder):
-            return recording_voice(audio, embedder.embed)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -298,7 +264,7 @@ def link(req: LinkRequest) -> dict:
                 "f0Hz": s.f0_hz,
                 "gender": s.gender.label,
                 "genderConfidence": s.gender.confidence,
-                "print": _print_json(s.print),
+                "print": print_json(s.print),
             }
             for s in found.speakers
         ],

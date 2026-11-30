@@ -23,7 +23,10 @@ def main() -> None:
 
     from .app import app
 
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    # The orchestrator's SIGTERM waits 10 s before SIGKILL. A part in flight
+    # takes minutes; cut it after 2 s so the shutdown closes the worker
+    # processes (app.py) instead of a SIGKILL leaving them to finish it alone.
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=2)
 
 
 if __name__ == "__main__":

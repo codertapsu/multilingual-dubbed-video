@@ -37,8 +37,10 @@ def test_one_pair_per_four_threads_split_between_them() -> None:
 
 
 def test_free_memory_caps_the_pairs() -> None:
-    # 1.5 GB stays free for the rest of the machine; each pair needs ~200 MB.
-    assert plan_pool(16, 6, 1_536 + 2 * 200) == (2, 6)
+    # 1.5 GB stays free for the rest of the machine; each pair's worker process
+    # needs up to ~700 MB over a 10-minute part.
+    assert plan_pool(16, 6, 1_536 + 2 * 700) == (2, 6)
+    assert plan_pool(16, 6, 1_536 + 2 * 700 - 1) == (1, 6)
     assert plan_pool(16, 6, 1_700) == (1, 6)
     assert plan_pool(16, 6, 900) == (1, 6)
     # Unknown free memory: room for two at most.

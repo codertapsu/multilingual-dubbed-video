@@ -1,18 +1,20 @@
-"""Several loaded model pairs, so speaker detection can run parts side by side.
+"""How many model pairs speaker detection keeps, and the in-process pool.
 
 A pair is one sherpa-onnx diarizer (pyannote segmentation and the embedding
-model) and one embedding extractor for the voice prints: about 150 MB once
-loaded. Until 0.18 the engine had ONE pair behind one lock, so every request
+model) and one embedding extractor for the voice prints. Until 0.18 the engine had ONE pair behind one lock, so every request
 waited for the one before it: the 27.8-hour series' detection ran its
 10-minute parts strictly one after another, 4 h 56 min with about 3.6 of 16
-threads busy (claude-dubber report, 2026-11-23, F6). Now the engine keeps up
-to four pairs, with the thread budget split between them; a request borrows a
-free pair for as long as it runs. GET /health says how many there are
-(`pool`), and the orchestrator sends that many parts at once when no heavy
-step runs on the machine, one otherwise.
+threads busy (claude-dubber report, 2026-11-23, F6). Then the engine kept up
+to four pairs in threads, which still ran one after another: sherpa-onnx
+holds the GIL through a whole diarization (procpool.py has the measurements).
+So the engine runs each pair in a process of its own (procpool.ProcessPool),
+with the thread budget split between them; a request borrows a free one for as
+long as it runs. GET /health says how many there are (`pool`), and the
+orchestrator sends as many parts at once as the processor has room for
+(system/cpuAllocator.ts `speakerParts`), at most that many.
 
-Side by side, not just in turn, because sherpa-onnx releases the GIL inside
-its own calls (process, compute): the Python around them is short.
+ModelPool here lends pairs in this process: the tests run the same jobs
+(jobs.py) on it with fake models.
 
 Pairs are made on first use and the free one used last goes first, so a
 machine that only ever detects one part at a time loads one pair, as before.
@@ -27,10 +29,12 @@ import subprocess
 import sys
 import threading
 from contextlib import contextmanager
-from typing import Callable, Generic, Iterator, NamedTuple, Optional, TypeVar
+from typing import Any, Callable, Generic, Iterator, NamedTuple, Optional, Protocol, TypeVar
 
-# One pair's models (~150 MB) and a 10-minute part's samples and buffers.
-PAIR_MB = 200
+# One pair in its worker process (procpool.py) at its peak over a 10-minute
+# part: 530-700 MB measured (Python, numpy, ONNX Runtime and its arenas, the
+# part's samples), 450-550 MB once done.
+PAIR_MB = 700
 # Left free for everything else on the machine: the app, a dub, the browser.
 RESERVE_MB = 1536
 MAX_PAIRS = 4
@@ -55,7 +59,7 @@ def plan_pool(logical_cpus: int, thread_hint: int, free_mb: Optional[int], overr
     2 and at most the hint each: on a 16-thread i5-13400F (6 performance
     cores) that is 4 pairs of 3 threads, 12 busy where one pair kept ~3.6.
 
-    Pairs: one per 4 logical threads and per 200 MB of free memory beyond
+    Pairs: one per 4 logical threads and per 700 MB of free memory beyond
     1.5 GB, 1 to 4. Unknown free memory counts as room for two.
     `override` (VD_DIARIZE_POOL) sets the number of pairs outright.
     """
@@ -150,6 +154,20 @@ def plan_from_environment() -> PoolPlan:
 
 D = TypeVar("D")
 E = TypeVar("E")
+A = TypeVar("A")
+R = TypeVar("R")
+
+
+class PairPool(Protocol):
+    """What the HTTP layer needs of a pool: in processes (procpool.py) or in this one (ModelPool)."""
+
+    size: int
+    threads: int
+
+    @property
+    def busy(self) -> int: ...
+
+    def call(self, job: Callable[[Any, Any, A], R], arg: A) -> R: ...
 
 
 class ModelPool(Generic[D, E]):
@@ -185,6 +203,11 @@ class ModelPool(Generic[D, E]):
     @property
     def loaded(self) -> int:
         return sum(1 for p in self._pairs if p is not None)
+
+    def call(self, job: Callable[[D, E, A], R], arg: A) -> R:
+        """`job(diarizer, embedder, arg)` on a free pair (ProcessPool.call, in this process)."""
+        with self.borrow() as (diarizer, embedder):
+            return job(diarizer, embedder, arg)
 
     @contextmanager
     def borrow(self) -> Iterator[tuple[D, E]]:

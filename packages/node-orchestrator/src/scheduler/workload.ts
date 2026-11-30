@@ -128,7 +128,7 @@ export function classifyWorkload(
   // STT step). Both degrade gracefully when their engine isn't installed — the
   // runner falls back to ducking / the original timestamps — so they only
   // claim the heavy lane when the engine can run. Speaker detection does not:
-  // its engine is light (CPU, ~150 MB), unlike the WhisperX pass that once
+  // its engine is light (CPU only), unlike the WhisperX pass that once
   // carried it.
   if (
     !heavyFamily &&

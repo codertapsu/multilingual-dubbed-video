@@ -1377,7 +1377,7 @@
       "wrong-script": "Ký tự lạ",
       "wrong-script-title": "Câu này còn chữ của hệ chữ khác (Hán, Thái…) mà giọng đọc không đọc được. Hãy sửa lại.",
       "pinyin": "Phiên âm?",
-      "pinyin-title": "Có từ trông như phiên âm tiếng Trung (pinyin) chứ không phải tiếng Việt — thường là tên riêng chưa được dịch. Hãy sửa lại.",
+      "pinyin-title": "Có từ trông như tên phiên âm Latin (pinyin tiếng Trung, hoặc tên tiếng Nhật viết bằng romaji như \"Tanaka\") thay vì đọc theo Hán Việt (田中 → Điền Trung) — thường là tên riêng chưa được dịch. Hãy sửa lại.",
       "alternatives": "Nhiều phương án",
       "alternatives-title": "Câu này đưa ra nhiều phương án bằng dấu gạch chéo (ví dụ \"thầy/cô\"); giọng đọc sẽ đọc cả hai. Hãy chọn một.",
       "no-diacritics": "Thiếu dấu",

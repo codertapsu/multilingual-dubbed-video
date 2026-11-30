@@ -1377,7 +1377,7 @@
       "wrong-script": "Foreign characters",
       "wrong-script-title": "The line still contains characters of another script (Chinese, Thai…), which the voice cannot read. Edit the line.",
       "pinyin": "Pinyin?",
-      "pinyin-title": "A word looks like romanized Chinese (pinyin) rather than the target language — often a name left untranslated. Edit the line.",
+      "pinyin-title": "A word looks like a romanized name (Chinese pinyin, or a Japanese name in rōmaji such as \"Tanaka\") instead of its Hán-Việt reading (田中 → Điền Trung) — often a name left untranslated. Edit the line.",
       "alternatives": "Alternatives",
       "alternatives-title": "The line offers alternatives with a slash (e.g. \"thầy/cô\"); the voice would read both. Pick one.",
       "no-diacritics": "No diacritics",

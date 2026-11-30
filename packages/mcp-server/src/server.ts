@@ -168,7 +168,7 @@ const editableSettings = z
     holdFlaggedLines: z
       .boolean()
       .describe(
-        'Stop before any voice is made when lines still fail the translation checks after the two automatic repairs (Chinese letters or a pinyin name in a Vietnamese line, no diacritics, "/" alternatives, untranslated, a name read as something else: 东洋 as "Đông Dương"). get_project then names them; fix them with set_translations and start_dubbing. Off by default: they are voiced, and named in a lines-flagged warning.',
+        'Stop before any voice is made when lines still fail the translation checks after the two automatic repairs (Chinese letters, or a pinyin or rōmaji name, in a Vietnamese line, no diacritics, "/" alternatives, untranslated, a name read as something else: 东洋 as "Đông Dương"). get_project then names them; fix them with set_translations and start_dubbing. Off by default: they are voiced, and named in a lines-flagged warning.',
       ),
     originalAudioMode: z.enum(['keep', 'remove', 'replace-vocals']).describe('What happens to the original soundtrack.'),
     duckingLevelDb: z
@@ -2145,7 +2145,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Transcript and translation',
       description:
-        'The lines of a project: id, time slot (a series part\'s times are its own: 0 is its window\'s start, which get_series shows), spoken-length budget for the dub language ("≤13 syllables (aim 11)", at the voice\'s measured pace, counting up to a second of the pause after the line), the original text and (=>) the translation with its length in [brackets], and how the dub fits ("fit 1.20x ok", "timing-conflict"). "NEEDS FIX" marks lines the app\'s checks rejected (foreign script, pinyin, "a/b" alternatives, no diacritics, a name read as something else). filter="attention" lists only lines that need work: untranslated, flagged, over budget, out of time, or with out-of-date voices. "SONG" marks a line kept as the original song (no voice; mark_song), "SONG?" one the app suggests is sung (never applied by itself); filter="songs" lists both. Pages through long videos with offset/limit.',
+        'The lines of a project: id, time slot (a series part\'s times are its own: 0 is its window\'s start, which get_series shows), spoken-length budget for the dub language ("≤13 syllables (aim 11)", at the voice\'s measured pace, counting up to a second of the pause after the line), the original text and (=>) the translation with its length in [brackets], and how the dub fits ("fit 1.20x ok", "timing-conflict"). "NEEDS FIX" marks lines the app\'s checks rejected (foreign script, a pinyin or rōmaji name, "a/b" alternatives, no diacritics, a name read as something else). filter="attention" lists only lines that need work: untranslated, flagged, over budget, out of time, or with out-of-date voices. "SONG" marks a line kept as the original song (no voice; mark_song), "SONG?" one the app suggests is sung (never applied by itself); filter="songs" lists both. Pages through long videos with offset/limit.',
       inputSchema: z.object({
         projectId: z.string(),
         offset: z.number().int().min(0).default(0),

@@ -49,7 +49,7 @@ describe('checkAndRepairLines (translation step)', () => {
     // model mixed lines up in batches) — each with its problem.
     // (seg_0004's empty answer is asked again once.)
     expect(engine.prompts.map((p) => p.match(/^seg_\d{4}/m)?.[0])).toEqual(['seg_0001', 'seg_0003', 'seg_0004', 'seg_0004']);
-    expect(engine.prompts[0]).toContain('problem: it contains a pinyin');
+    expect(engine.prompts[0]).toContain('problem: it contains a romanized name (pinyin');
 
     const text = out.segments.map((s) => s.translatedText);
     expect(text[0]).toBe('Côn Lôn Khư ngày nào cũng suýt chết.');

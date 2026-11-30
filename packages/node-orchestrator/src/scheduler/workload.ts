@@ -16,7 +16,7 @@
  * `requiresEnginePack` family id — so the classification cannot drift from the
  * eviction behaviour it is protecting against.
  */
-import { pipelineStepIndex, type PipelineStepId, type ProjectSettings } from '@videodubber/shared';
+import { PIPELINE_STEP_IDS, pipelineStepIndex, type PipelineState, type PipelineStepId, type ProjectSettings } from '@videodubber/shared';
 import { isHeavyEngineFamily } from '../engines/engineManager.js';
 import { POINTS_PER_CLOUD_RUN, POINTS_PER_LOCAL_RUN } from '../system/capacity.js';
 import type { ProviderRegistry } from '../providers/registry.js';
@@ -203,6 +203,24 @@ export function classifyWorkload(
     heavySteps,
     lightOnly,
   };
+}
+
+/**
+ * Where a run asked for no step starts working: the first step its saved
+ * pipeline has not finished (the runner skips the finished ones, whose
+ * outputs exist, so their engines never start). Classified from the start, a
+ * dub paused at its mix (Pause all, an update, the user) was a GPU dub: a
+ * re-render put back at the head of the queue waited behind two dubs on the
+ * card as "gpu-turns" (claude-dubber, 2026-11-28). Undefined when nothing is
+ * finished or nothing is saved: the run starts at the beginning.
+ */
+export function resumeStepOf(state: Pick<PipelineState, 'steps'> | undefined): PipelineStepId | undefined {
+  if (!state) return undefined;
+  const status = new Map(state.steps.map((s) => [s.id, s.status]));
+  const next = PIPELINE_STEP_IDS.find((id) => status.get(id) !== 'completed' && status.get(id) !== 'skipped');
+  // All finished: a run now only finds a missing output again (the video, say).
+  if (next === undefined) return 'render';
+  return next === PIPELINE_STEP_IDS[0] ? undefined : next;
 }
 
 /**

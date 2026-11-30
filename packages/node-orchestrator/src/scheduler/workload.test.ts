@@ -8,8 +8,8 @@
  * ENGINE_BUSY, or two models could fight over an 8 GB card.
  */
 import { describe, expect, it } from 'vitest';
-import type { ProjectSettings } from '@videodubber/shared';
-import { classifyWorkload, lastHeavyStep } from './workload.js';
+import { PIPELINE_STEP_IDS, type PipelineStepStatus, type ProjectSettings } from '@videodubber/shared';
+import { classifyWorkload, lastHeavyStep, resumeStepOf } from './workload.js';
 import { isGpuPack, isHeavyPack } from '../engines/engineManager.js';
 import type { ProviderRegistry } from '../providers/registry.js';
 
@@ -90,6 +90,36 @@ describe('classifyWorkload and the context engine', () => {
     const cloud = { getStt: () => ({ isLocal: false }), getTranslation: () => ({ isLocal: false }), getTts: () => ({ isLocal: false }) };
     const w = classifyWorkload(settings, cloud as unknown as ProviderRegistry, { contextEngine: { isLocal: false } });
     expect(w).toMatchObject({ needsHeavyEngine: false, cloudOnly: true });
+  });
+});
+
+describe('resumeStepOf: where a run asked for no step starts working', () => {
+  const state = (done: number, rest: PipelineStepStatus = 'pending') => ({
+    steps: PIPELINE_STEP_IDS.map((id, i) => ({ id, status: i < done ? ('completed' as const) : rest })),
+  });
+
+  it('is the beginning for a new dub, or none saved', () => {
+    expect(resumeStepOf(undefined)).toBeUndefined();
+    expect(resumeStepOf(state(0))).toBeUndefined();
+  });
+
+  it('is the first step not finished: a dub paused at its mix, or one that failed in its translation', () => {
+    expect(resumeStepOf(state(PIPELINE_STEP_IDS.indexOf('audio-mix')))).toBe('audio-mix');
+    expect(resumeStepOf(state(PIPELINE_STEP_IDS.indexOf('translation'), 'failed'))).toBe('translation');
+    // A series parent's steps after speech-to-text are skipped, not left to do.
+    const parent = state(PIPELINE_STEP_IDS.indexOf('translation'), 'skipped');
+    expect(resumeStepOf(parent)).toBe('render');
+  });
+
+  it('is the render for a finished dub, so the classification is a mix and render only', () => {
+    expect(resumeStepOf(state(PIPELINE_STEP_IDS.length))).toBe('render');
+  });
+
+  it('classifies a dub paused at its mix without the card, unlike the same dub new', () => {
+    const gpu = { gpuFamilies: new Set(['neural-tts']) };
+    const paused = classifyWorkload(settings, registry, { ...gpu, fromStep: resumeStepOf(state(PIPELINE_STEP_IDS.indexOf('audio-mix'))) });
+    expect(paused).toMatchObject({ needsHeavyEngine: false, lightOnly: true, heavySteps: [] });
+    expect(classifyWorkload(settings, registry, gpu)).toMatchObject({ needsHeavyEngine: true, lightOnly: false });
   });
 });
 

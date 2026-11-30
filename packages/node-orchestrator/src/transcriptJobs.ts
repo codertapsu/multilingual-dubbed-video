@@ -107,6 +107,28 @@ export function diarizationBudget(input: { heavyLane: boolean; runs: readonly { 
   return busy ? 1 : Number.POSITIVE_INFINITY;
 }
 
+/**
+ * {@link diarizationBudget} from the machine as it is: who holds the card,
+ * each running dub's step and its heavy steps. A run on the processor for the
+ * rest of its step (`onProcessor`: its own speaker detection, after the
+ * transcript) is no heavy work, though its step counts as heavy by its
+ * engines and, unshared, it still holds the card. Counted, the 27.8-hour
+ * join's own detection ran its parts one at a time, ~2 of 16 threads busy on
+ * an otherwise idle machine (claude-dubber, 2026-11-30). Pure.
+ */
+export function speakerPartsAtOnce(input: {
+  laneOwner: string | undefined;
+  runs: readonly { projectId: string; step: PipelineStepId; heavySteps: readonly PipelineStepId[] }[];
+  onProcessor: (projectId: string) => boolean;
+  pressure: boolean;
+}): number {
+  return diarizationBudget({
+    heavyLane: input.laneOwner !== undefined && !input.onProcessor(input.laneOwner),
+    runs: input.runs.map((r) => ({ step: r.step, heavy: r.heavySteps.includes(r.step) && !input.onProcessor(r.projectId) })),
+    pressure: input.pressure,
+  });
+}
+
 export interface TranscriptJobRoutesDeps {
   orchestrator: Pick<LocalJobOrchestrator, 'retranscribeJob' | 'speakerJobState' | 'liveLineJobIds'>;
   store: Pick<ProjectStore, 'getProject'>;

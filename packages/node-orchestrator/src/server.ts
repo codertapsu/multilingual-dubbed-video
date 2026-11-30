@@ -105,7 +105,7 @@ import { RapidOcrProvider } from './providers/ocr/rapidOcrProvider.js';
 import { GpuHolds, parseHoldRequest } from './scheduler/gpuHolds.js';
 import { pauseQueueForUpdate, queueAfterUpdate } from './scheduler/updatePause.js';
 import { installedPackFiles } from './engines/installedFiles.js';
-import { diarizationBudget, registerTranscriptJobRoutes } from './transcriptJobs.js';
+import { registerTranscriptJobRoutes, speakerPartsAtOnce } from './transcriptJobs.js';
 import { EventBusRegistry } from './events.js';
 import { checkWorkersHealth } from './health.js';
 import { toHttpError } from './httpErrors.js';
@@ -4075,10 +4075,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // Speaker detection's parts run side by side only while no heavy step runs
   // anywhere and memory is not short (plan 6.1); a re-transcription job's and a
   // project's jobs are followed here (transcriptJobs.ts).
+  // A run detecting its own speakers is on the processor, not in a heavy
+  // step (speakerPartsAtOnce).
   diarization.setParallelism(() =>
-    diarizationBudget({
-      heavyLane: engineManager.heavyLaneOwner() !== undefined,
-      runs: [...runActivity.steps()].map(([projectId, step]) => ({ step, heavy: orchestrator.heavyStepsOf(projectId).includes(step) })),
+    speakerPartsAtOnce({
+      laneOwner: engineManager.heavyLaneOwner(),
+      runs: [...runActivity.steps()].map(([projectId, step]) => ({ projectId, step, heavySteps: orchestrator.heavyStepsOf(projectId) })),
+      onProcessor: (projectId) => orchestrator.onProcessorNow(projectId),
       pressure: health.pressure(),
     }),
   );

@@ -265,3 +265,57 @@ describe('sharing the graphics card between dubs', () => {
     running.clear();
   });
 });
+
+describe('speaker detection on the processor (claude-dubber, 2026-11-30)', () => {
+  /**
+   * A dub's own speaker detection, after its transcript, is no heavy work:
+   * speaker detection's parallelism (server.ts) reads onProcessorNow. Counted
+   * as its heavy speech-to-text step, the 27.8-hour join's detection ran its
+   * parts one at a time on an idle machine.
+   */
+  it.each([true, false])('the run is on the processor while it detects speakers, and not once the next step starts (sharing %s)', async (shareGpu) => {
+    const video = await writeDummyVideo(tmp);
+    const buses = new EventBusRegistry();
+    const during: boolean[] = [];
+    const atTranslation: boolean[] = [];
+    let holder: string | undefined;
+    let projectId = '';
+    let s: LocalJobOrchestrator | undefined;
+    s = new LocalJobOrchestrator({
+      config: loadConfig({ projectsDir: path.join(tmp, 'projects') }),
+      store,
+      media: new FakeMediaService(),
+      registry: gpuRegistry(),
+      bus: buses,
+      setup: { getPreferences: async () => ({ autoUpdate: true, concurrency: { mode: 'auto' as const, shareGpu } }) },
+      engines: {
+        heavyLaneOwner: () => holder,
+        releaseHeavyLane: (owner: string) => {
+          if (holder === owner) holder = undefined;
+        },
+      } as never,
+      diarization: {
+        modelKey: 'fake',
+        available: async () => true,
+        diarize: async () => {
+          during.push(s!.onProcessorNow(projectId));
+          return [{ startMs: 0, endMs: 1000, speaker: 0 }];
+        },
+      },
+    });
+    const p = await s.createProject(createProjectInput(video, { name: 'Speakers', settings: defaultSettings({ diarize: true }) }));
+    projectId = p.id;
+    buses.get(p.id).subscribe((e) => {
+      if (e.type !== 'step' || e.step.status !== 'running') return;
+      if (e.step.id === 'stt') holder = p.id;
+      if (e.step.id === 'translation') atTranslation.push(s!.onProcessorNow(p.id));
+    });
+    await s.runPipeline(p.id);
+    await vi.waitFor(async () => expect(['completed', 'failed']).toContain((await store.getProject(p.id)).status), { timeout: 15_000 });
+    expect((await store.getProject(p.id)).status).toBe('completed');
+    expect(during).toEqual([true]);
+    expect(atTranslation.every((v) => v === false)).toBe(true);
+    expect(atTranslation.length).toBeGreaterThan(0);
+    expect(s.onProcessorNow(p.id)).toBe(false);
+  });
+});

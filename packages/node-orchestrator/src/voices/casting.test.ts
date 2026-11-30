@@ -318,6 +318,48 @@ describe('the minor speakers share a pool (F4)', () => {
     expect(cast.notes).toContain('"Giọng của tôi" is kept for one main character: it is not one of the voices the minor speakers share.');
   });
 
+  it('says which clones go unused when the sheet names no more characters of their gender (Thái Hư, finding #8)', () => {
+    const speakers = [
+      { ...speaker('SPEAKER_105', 30, 'female', 230), named: true },
+      speaker('SPEAKER_12', 60, 'female', 220),
+      speaker('SPEAKER_43', 20, 'female', 240),
+    ];
+    const voices = [profile('vp_dhm', 'female', 225), profile('vp_mai', 'female', 210), profile('vp_vy', 'female', 235), preset('builtin-f', 'female', 228), preset('builtin-g', 'female', 245)];
+    const cast = proposeCast(speakers, voices, { leads: { female: ['vp_dhm'] } });
+    const by = Object.fromEntries(cast.assignments.map((a) => [a.speakerId, a.voiceId]));
+    // The one named woman takes the lead voice; the unnamed groups, built-ins, never the clones.
+    expect(by['SPEAKER_105']).toBe('vp_dhm');
+    expect(['builtin-f', 'builtin-g']).toContain(by['SPEAKER_12']);
+    expect(Object.values(by)).not.toContain('vp_mai');
+    expect(cast.notes).toContain(
+      '"vp_mai", "vp_vy": your cloned voice(s) not used, as the character sheet names no more women to give one. Speakers it does not name (they can be many people) are given built-in voices; name a character in the sheet (one entry per speaker id), or give a clone with a swap.',
+    );
+  });
+
+  it('keeps a built-in that sounds like a clone out, even once the clone is given by hand (Trúc Ly, finding #8)', () => {
+    const voices = [
+      profile('vp_nho_ngot_ngao', 'female', 240, true, [1, 0, 0]),
+      { ...preset('truc-ly', 'female', 238), print: [0.85, 0.53, 0] },
+      { ...preset('thuc-doan', 'female', 230), print: [0, 0, 1] },
+      { ...preset('doan-trang', 'female', 220), print: [0, 1, 0] },
+    ];
+    // A crowd: more women than voices, so a soundalike voices no main character.
+    const speakers = [
+      speaker('SPEAKER_33', 30, 'female', 240),
+      speaker('SPEAKER_47', 25, 'female', 238),
+      speaker('SPEAKER_12', 20, 'female', 230),
+      speaker('SPEAKER_50', 3, 'female', 225),
+      speaker('SPEAKER_51', 2, 'female', 222),
+    ];
+    const pins = [{ speakerId: 'SPEAKER_33', voiceId: 'vp_nho_ngot_ngao' }];
+    const cast = withSwaps(proposeCast(speakers, voices, { pins }), pins, voices);
+    const by = Object.fromEntries(cast.assignments.map((a) => [a.speakerId, a.voiceId]));
+    expect(by['SPEAKER_33']).toBe('vp_nho_ngot_ngao');
+    // Before: the pinned clone left the soundalike check and Trúc Ly voiced SPEAKER_47.
+    expect(Object.entries(by).filter(([, v]) => v === 'truc-ly')).toEqual([]);
+    expect(cast.soundalikes.map((s) => [s.voiceId, s.cloneId])).toEqual([['truc-ly', 'vp_nho_ngot_ngao']]);
+  });
+
   it('casts a built-in that sounds like a clone only after the others', () => {
     const voices = [
       { ...preset('sounds-like-clone', 'male', 120), print: [1, 0, 0] },

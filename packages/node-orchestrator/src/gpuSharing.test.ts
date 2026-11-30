@@ -280,8 +280,8 @@ describe('speaker detection on the processor (claude-dubber, 2026-11-30)', () =>
     const atTranslation: boolean[] = [];
     let holder: string | undefined;
     let projectId = '';
-    let s: LocalJobOrchestrator | undefined;
-    s = new LocalJobOrchestrator({
+    // Read only by callbacks that run once it exists.
+    const s: LocalJobOrchestrator = new LocalJobOrchestrator({
       config: loadConfig({ projectsDir: path.join(tmp, 'projects') }),
       store,
       media: new FakeMediaService(),
@@ -298,7 +298,7 @@ describe('speaker detection on the processor (claude-dubber, 2026-11-30)', () =>
         modelKey: 'fake',
         available: async () => true,
         diarize: async () => {
-          during.push(s!.onProcessorNow(projectId));
+          during.push(s.onProcessorNow(projectId));
           return [{ startMs: 0, endMs: 1000, speaker: 0 }];
         },
       },
@@ -308,7 +308,7 @@ describe('speaker detection on the processor (claude-dubber, 2026-11-30)', () =>
     buses.get(p.id).subscribe((e) => {
       if (e.type !== 'step' || e.step.status !== 'running') return;
       if (e.step.id === 'stt') holder = p.id;
-      if (e.step.id === 'translation') atTranslation.push(s!.onProcessorNow(p.id));
+      if (e.step.id === 'translation') atTranslation.push(s.onProcessorNow(p.id));
     });
     await s.runPipeline(p.id);
     await vi.waitFor(async () => expect(['completed', 'failed']).toContain((await store.getProject(p.id)).status), { timeout: 15_000 });

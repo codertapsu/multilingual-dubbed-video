@@ -421,7 +421,19 @@ export function proposeCast(speakers: readonly CastSpeaker[], voices: readonly C
         `${unused.join(', ')}: your cloned voice(s) not used, as the character sheet names no more ${men} to give one. Speakers it does not name (they can be many people) are given built-in voices; name a character in the sheet (one entry per speaker id), or give a clone with a swap.`,
       );
     }
-    const presetTakers = take(mainPresets.length, () => true);
+    // The built-ins: a narrator or a system voice first (it takes neither a
+    // lead voice nor a clone, so this voice is its own, never a pool's), then
+    // the characters the sheet names, then everyone else, each by talk time.
+    // In Xuyên Không the unnamed groups left over from labelling lines by
+    // their text (generic lines, some of them 0.4 min) took the built-ins,
+    // while Chủng soái (19.9 min), the emperor (18.9) and the narrator (10.2)
+    // shared pool voices (claude-dubber, 2026-12-01, finding #9).
+    let presetSlots = mainPresets.length;
+    const narrators = take(presetSlots, (s) => s.voiceOver === true);
+    presetSlots -= narrators.length;
+    const namedOnes = sheetNames ? take(presetSlots, (s) => s.named === true) : [];
+    presetSlots -= namedOnes.length;
+    const presetTakers = [...narrators, ...namedOnes, ...take(presetSlots, () => true)];
     if (presetTakers.length > 0) mains.push(...pair(presetTakers, mainPresets.slice(0, presetTakers.length), notes, gender));
     assignments.push(...mains);
     const minors = rest;

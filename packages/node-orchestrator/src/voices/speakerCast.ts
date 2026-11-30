@@ -42,7 +42,12 @@ export interface SpeakerRow {
 
 /**
  * Every speaker the lines carry, most-heard first, with what detection knows
- * of them. Talk time is the detected one when known, else the lines' length. Pure.
+ * of them. Talk time is the length of the speaker's lines, for every
+ * speaker: what the dub voices. Detection's own talk time also counts lines
+ * given to someone else since. After Xuyên Không's lines were labelled by
+ * their text, a leftover group of 0.4 min still ranked by the cluster it had
+ * been, above Chủng soái's 19.9 min, and the named characters fell into the
+ * shared pools (claude-dubber, 2026-12-01, finding #9). Pure.
  */
 export function speakerRows(
   lines: readonly TranscriptSegment[],
@@ -73,7 +78,7 @@ export function speakerRows(
       const gender = set ?? d?.gender;
       return {
         speakerId,
-        minutes: (d?.sec ? d.sec * 1000 : linesMs) / 60_000,
+        minutes: linesMs / 60_000,
         lines: own.length,
         ...(d?.f0Hz ? { f0Hz: d.f0Hz } : {}),
         ...(gender ? { gender } : {}),
@@ -87,12 +92,11 @@ export function speakerRows(
 
 /**
  * The speakers a cast gives voices to, by their VOICED lines: a line kept as
- * the original song gets no voice, so it earns its singer no rank. Detected
- * talk time (the whole audio, singing included) is scaled to the share of the
- * speaker's line time that is voiced. A cast on a series whose tail is songs
- * gave the user's cloned voices to the singers (SPEAKER_51-60) while the
- * drama's characters got built-in voices or none (claude-dubber,
- * 2026-11-27). `singersOnly`: speakers every line of whom is a song. Pure.
+ * the original song gets no voice, so it earns its singer no rank. A cast on
+ * a series whose tail is songs gave the user's cloned voices to the singers
+ * (SPEAKER_51-60) while the drama's characters got built-in voices or none
+ * (claude-dubber, 2026-11-27). `singersOnly`: speakers every line of whom is
+ * a song. Pure.
  */
 export function castRows(
   lines: readonly TranscriptSegment[],
@@ -100,13 +104,7 @@ export function castRows(
   settings: ProjectSettings,
 ): { rows: SpeakerRow[]; voiced: TranscriptSegment[]; singersOnly: string[] } {
   const voiced = lines.filter((l) => !isSong(l));
-  const ms = (list: readonly TranscriptSegment[], id: string): number =>
-    list.reduce((t, l) => t + (l.speakerId === id ? Math.max(0, l.endMs - l.startMs) : 0), 0);
-  const scaled = detected.map((d) => {
-    const all = ms(lines, d.speakerId);
-    return all > 0 && d.sec ? { ...d, sec: (d.sec * ms(voiced, d.speakerId)) / all } : d;
-  });
-  const rows = speakerRows(voiced, scaled, settings);
+  const rows = speakerRows(voiced, detected, settings);
   const cast = new Set(rows.map((r) => r.speakerId));
   const singersOnly = [...new Set(lines.flatMap((l) => (isSpeakerId(l.speakerId) && !cast.has(l.speakerId) ? [l.speakerId] : [])))].sort();
   return { rows, voiced, singersOnly };

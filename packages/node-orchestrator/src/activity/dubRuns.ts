@@ -36,6 +36,19 @@ export const DUB_RUN_KINDS: readonly string[] = ['dub.run', 'dub.render'];
 const RESTORED_MIN_POINTS = 2;
 const RESTORED_POINTS_PER_SEC = 1;
 
+/**
+ * A step waiting for the graphics card says so in its detail (runner
+ * gpuWaitDetail). That time is not the run's work: counted as pace, Quy Khư
+ * part 1, which waited an hour for the card and then translated 16-18 lines a
+ * minute, read "about 3 h 02 min left" 48 min before it was done. And while
+ * it waits, its time left is the other dub's, so it gives none
+ * (claude-dubber, 2026-12-01, finding #13).
+ */
+function waitingForCard(p: { currentStep?: string; steps: readonly { id: string; detail?: { key: string } }[] }): boolean {
+  const step = p.currentStep ? p.steps.find((s) => s.id === p.currentStep) : undefined;
+  return step?.detail?.key.startsWith('step-detail.gpu-wait') === true;
+}
+
 interface Run {
   handle: ActivityHandle;
   percent: number | null;
@@ -46,6 +59,10 @@ interface Run {
   since?: { atMs: number; percent: number };
   /** When `percent` last changed (ms). */
   percentAtMs?: number;
+  /** Since when the run waits for the graphics card (ms), while it does. */
+  waitingSince?: number;
+  /** Time spent waiting for the card since `since` (ms): not work, so not pace. */
+  waitedMs?: number;
   /** The time left last estimated (s), for the queue view. */
   eta?: number;
   /** Queued again after a restart, its asker not known yet (see {@link DubRunTracker.adoptRestored}). */
@@ -140,13 +157,24 @@ export class DubRunTracker {
     const step = p.currentStep ? pipelineStepLabel(p.currentStep) : undefined;
     const percent = Number.isFinite(p.progressPercent) ? Math.round(p.progressPercent) : null;
     const now = this.now();
-    if (!run.since && percent !== null) run.since = { atMs: now, percent };
+    const restart = (): void => {
+      run.since = { atMs: now, percent: percent! };
+      run.waitedMs = 0;
+      if (run.waitingSince !== undefined) run.waitingSince = now;
+    };
+    if (!run.since && percent !== null) restart();
     else if (run.since && percent !== null && run.percent !== null && run.percentAtMs !== undefined) {
       const jump = percent - run.percent;
       const seconds = Math.max(0.001, (now - run.percentAtMs) / 1000);
-      if (jump >= RESTORED_MIN_POINTS && jump / seconds >= RESTORED_POINTS_PER_SEC) run.since = { atMs: now, percent };
+      if (jump >= RESTORED_MIN_POINTS && jump / seconds >= RESTORED_POINTS_PER_SEC) restart();
     }
-    const eta = percent !== null && run.since ? runEtaSeconds(run.since, percent, now) : undefined;
+    const waiting = waitingForCard(p);
+    if (waiting && run.waitingSince === undefined) run.waitingSince = now;
+    else if (!waiting && run.waitingSince !== undefined) {
+      run.waitedMs = (run.waitedMs ?? 0) + (now - run.waitingSince);
+      run.waitingSince = undefined;
+    }
+    const eta = this.timeLeft(run, percent, now);
     // The bus repeats a state at every write; the list needs only what moved:
     // the percent, the step, or a time left that drifted (a minute, and a tenth).
     const drifted = eta !== undefined && run.eta !== undefined ? Math.abs(eta - run.eta) >= Math.max(60, run.eta * 0.1) : eta !== run.eta;
@@ -166,7 +194,13 @@ export class DubRunTracker {
    */
   etaOf(projectId: string): number | undefined {
     const run = this.runs.get(projectId);
-    return run?.since && run.percent !== null ? runEtaSeconds(run.since, run.percent, this.now()) : undefined;
+    return run ? this.timeLeft(run, run.percent, this.now()) : undefined;
+  }
+
+  /** The time left from the run's own working pace: its waits for the card left out, none while it waits. */
+  private timeLeft(run: Run, percent: number | null, now: number): number | undefined {
+    if (percent === null || !run.since || run.waitingSince !== undefined) return undefined;
+    return runEtaSeconds(run.since, percent, now - (run.waitedMs ?? 0));
   }
 
   /**

@@ -99,6 +99,38 @@ describe('dub runs as activity', () => {
     expect(runs.etaOf('p3')).toBe(13_200);
   });
 
+  it('leaves its waits for the graphics card out of its pace, and says nothing while it waits (Quy Khư, finding #13)', () => {
+    const reg = new ActivityRegistry();
+    let now = 1_000_000;
+    const runs = new DubRunTracker(reg, () => now);
+    runs.scheduled({ id: 'p4', name: 'Quy Khư 1' }, { queued: false });
+    const translating = (progressPercent: number, waiting: boolean): PipelineEvent =>
+      state({
+        status: 'running',
+        currentStep: 'translation',
+        progressPercent,
+        steps: [
+          {
+            id: 'translation',
+            label: 'Translate',
+            status: 'running',
+            progressPercent: 0,
+            ...(waiting ? { detail: { key: 'step-detail.gpu-wait-dub', params: { name: 'Thái Hư 2' }, text: 'Waiting for the graphics card' } } : {}),
+          },
+        ],
+      });
+    runs.onEvent('p4', translating(33, true));
+    // An hour at the door of the card: no time left to give, it is the other dub's.
+    now += 60 * 60_000;
+    runs.onEvent('p4', translating(33, true));
+    expect(runs.etaOf('p4')).toBeUndefined();
+    // Its turn: 10 points in 10 min of work, 57 points left take 57 min, not the 6 h the wait made it.
+    runs.onEvent('p4', translating(33, false));
+    now += 10 * 60_000;
+    runs.onEvent('p4', translating(43, false));
+    expect(runs.etaOf('p4')).toBe(57 * 60);
+  });
+
   it('gives the time left from the run\'s own pace, and every text as a phrase the app translates', () => {
     const reg = new ActivityRegistry();
     let now = 1_000_000;

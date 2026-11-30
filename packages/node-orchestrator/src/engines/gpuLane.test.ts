@@ -162,6 +162,7 @@ describe('a graphics card too full to start an engine (claude-dubber, 2026-11-27
       },
       onFallback: (f) => fallbacks.push({ packId: f.packId, reason: f.reason }),
       startTimeoutMs: 3000,
+      freeRamShare: () => 0.6,
     });
     return { manager, launches, fallbacks };
   }

@@ -18,6 +18,9 @@ export function fallbackWarning(f: EngineFallback): { code: 'gpu-fallback'; mess
         : f.reason === 'slow'
           ? `"${f.packId}" did not answer in time while starting, so this step used the next installed runtime. ` +
             'Nothing needs reinstalling: the computer was busy (other dubs, renders, a large model loading), and the next step tries it again.'
-          : `"${f.packId}" could not start, so the next installed runtime was used (usually the CPU build). If it keeps happening, reinstall it in Settings → Engines.`;
+          : f.reason === 'ram'
+            ? `"${f.packId}" stopped while starting with the computer short of memory, so this step used the next installed runtime. ` +
+              'Nothing needs reinstalling: the next step tries it again; a dub holding a large model, or another program, was using the memory.'
+            : `"${f.packId}" could not start, so the next installed runtime was used (usually the CPU build). If it keeps happening, reinstall it in Settings → Engines.`;
   return { code: 'gpu-fallback', message, key: `warning.gpu-fallback-${f.reason}`, params: { pack: f.packId } };
 }

@@ -388,6 +388,8 @@ describe('an engine that dies at start for want of the runtime', () => {
       },
       startTimeoutMs: 30_000,
       vcRuntimeState: async () => vc,
+      // The memory is free, whatever this computer's is: a crash short of it is retried.
+      freeRamShare: () => 0.6,
     });
   }
 

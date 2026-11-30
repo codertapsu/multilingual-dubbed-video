@@ -352,6 +352,38 @@ describe('refine step — audit trail', () => {
     expect(report.rejected).toEqual([expect.objectContaining({ id: 'seg_0004', reason: expect.stringContaining('fails line checks') })]);
     expect(report.draft).toBe('translated.draft.json');
   });
+
+  it('with every line locked, skips the review: it could change nothing (claude-dubber, 2026-11-30)', async () => {
+    const events: string[] = [];
+    const { project, paths, runner } = await setup({ refineProviderId: 'llama-cpp-chat', reviewBeforeSynthesis: true }, (r) =>
+      r.registerTranslation(chatEngine(events, { review: () => 'Đổi hết' }) as never),
+    );
+    await run(runner, project);
+    const locked = (await segmentsOf(paths.translatedJson)).map((s) => ({ ...s, translatedText: `Của tôi ${s.id.slice(-2)}`, locked: true }));
+    await fsp.writeFile(paths.translatedJson, JSON.stringify({ segments: locked }), 'utf8');
+    events.length = 0;
+
+    await run(runner, await store.getProject(project.id), 'translation');
+
+    expect(events).not.toContain('review');
+    expect(await readJson<{ skipped?: boolean; reason?: string }>(paths.refineReportJson)).toEqual({ skipped: true, reason: 'every line is locked' });
+    expect((await segmentsOf(paths.translatedJson)).map((s) => s.translatedText)).toEqual(locked.map((s) => s.translatedText));
+  });
+
+  it('with one line not locked, still reviews', async () => {
+    const events: string[] = [];
+    const { project, paths, runner } = await setup({ refineProviderId: 'llama-cpp-chat', reviewBeforeSynthesis: true }, (r) =>
+      r.registerTranslation(chatEngine(events, { review: () => '' }) as never),
+    );
+    await run(runner, project);
+    const lines = (await segmentsOf(paths.translatedJson)).map((s) => (s.id === 'seg_0004' ? s : { ...s, locked: true }));
+    await fsp.writeFile(paths.translatedJson, JSON.stringify({ segments: lines }), 'utf8');
+    events.length = 0;
+
+    await run(runner, await store.getProject(project.id), 'refine');
+
+    expect(events).toContain('review');
+  });
 });
 
 describe('voice pace', () => {

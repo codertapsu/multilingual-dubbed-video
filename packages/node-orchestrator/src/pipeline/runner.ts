@@ -2586,6 +2586,16 @@ export class PipelineRunner {
     }
 
     const segments = await readSegments(paths.translatedJson);
+    // Nothing the review could change: a locked line is never replaced
+    // (applyReviewOutcome). Săn Yêu Truyện part 1, all 427 lines locked, had
+    // the Gemma chat model read them for 11 minutes, holding 14 GB while
+    // another dub measured its speech map (claude-dubber, 2026-11-30). An
+    // unlocked song line can still change, so it is still reviewed.
+    if (segments.length > 0 && segments.every((s) => s.locked === true)) {
+      this.deps.logger.info(`Every one of the ${segments.length} lines is locked: the review has nothing to change, so it is skipped.`);
+      await writeReport({ skipped: true, reason: 'every line is locked' });
+      return;
+    }
     const languages = {
       sourceLanguage: project.settings.sourceLanguage,
       targetLanguage: project.settings.targetLanguage,

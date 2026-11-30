@@ -192,6 +192,11 @@ export interface OrchestratorDeps {
    * beside them (scheduler/admit.ts). Absent: never.
    */
   pressure?: () => boolean;
+  /**
+   * Mixes and renders that may run at once now (system/cpuAllocator.ts
+   * lightSlots: two while no engine works anywhere). Absent: one.
+   */
+  lightSlots?: () => number;
   config: OrchestratorConfig;
   /** Warnings raised outside a run (engine fallbacks), for its steps to keep. */
   warningInbox?: WarningInbox;
@@ -2870,6 +2875,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
               budgetPoints: capacity.budgetPoints,
               paused: prefs?.concurrency?.paused === true,
               pressure: this.deps.pressure?.() === true,
+              ...(this.deps.lightSlots ? { lightSlots: this.deps.lightSlots() } : {}),
               shareGpu: this.shareGpu,
               ...(this.externalHeavyOwner() ? { externalHeavyOwner: this.externalHeavyOwner() } : {}),
             },
@@ -3026,6 +3032,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       budgetPoints: capacity.budgetPoints,
       paused: prefs?.concurrency?.paused === true,
       pressure: this.deps.pressure?.() === true,
+      ...(this.deps.lightSlots ? { lightSlots: this.deps.lightSlots() } : {}),
       shareGpu: this.shareGpu,
       ...(externalHeavyOwner ? { externalHeavyOwner } : {}),
     });
@@ -3315,6 +3322,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       paused,
       nameOf: (id) => names.get(id),
       pressure: this.deps.pressure?.() === true,
+      ...(this.deps.lightSlots ? { lightSlots: this.deps.lightSlots() } : {}),
       shareGpu: this.shareGpu,
       ...(externalHeavyOwner ? { externalHeavyOwner } : {}),
     });

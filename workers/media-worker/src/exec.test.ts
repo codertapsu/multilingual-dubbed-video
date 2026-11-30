@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { assertInputsReadable, forceWavInputs, forceWavInputsAsync, opensAsWav, opensAsWavAsync } from './exec.js';
+import { assertInputsReadable, forceWavInputs, forceWavInputsAsync, opensAsWav, opensAsWavAsync, withThreadLimit } from './exec.js';
 
 describe('assertInputsReadable', () => {
   let dir: string;
@@ -122,5 +122,26 @@ describe('opensAsWav', () => {
     });
     expect(await forced).toEqual(forceWavInputs(args, opensAsWav));
     expect(turned).toBe(true);
+  });
+});
+
+describe('withThreadLimit: an ffmpeg run within its share of the processor', () => {
+  it('caps the filter graphs, each input decoder and the encoder of the output', () => {
+    expect(withThreadLimit(['-y', '-i', 'in.mp4', '-i', 'mix.wav', '-filter_complex', '[0:v]scale=1280:-2[v]', '-c:v', 'h264_nvenc', 'out.mp4'], 7)).toEqual([
+      '-filter_threads', '7', '-filter_complex_threads', '7',
+      '-y', '-threads', '7', '-i', 'in.mp4', '-threads', '7', '-i', 'mix.wav',
+      '-filter_complex', '[0:v]scale=1280:-2[v]', '-c:v', 'h264_nvenc', '-threads', '7', 'out.mp4',
+    ]);
+  });
+
+  it('caps a run whose output is a pipe or nothing', () => {
+    expect(withThreadLimit(['-i', 'a.wav', '-af', 'ebur128', '-f', 'null', '-'], 4)).toEqual([
+      '-filter_threads', '4', '-filter_complex_threads', '4', '-threads', '4', '-i', 'a.wav', '-af', 'ebur128', '-f', 'null', '-threads', '4', '-',
+    ]);
+  });
+
+  it('leaves a command with no input, and one that chose its own threads, as they are', () => {
+    expect(withThreadLimit(['-hide_banner', '-filters'], 4)).toEqual(['-hide_banner', '-filters']);
+    expect(withThreadLimit(['-threads', '2', '-i', 'a.wav', 'b.wav'], 8)).toEqual(['-threads', '2', '-i', 'a.wav', 'b.wav']);
   });
 });

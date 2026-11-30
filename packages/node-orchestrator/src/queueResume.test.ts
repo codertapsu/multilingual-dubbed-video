@@ -44,7 +44,7 @@ afterEach(async () => {
 
 type Concurrency = { mode: 'manual'; maxProjects: number; paused?: boolean };
 
-function orchestrator(concurrency: Concurrency, registry: ProviderRegistry): LocalJobOrchestrator {
+function orchestrator(concurrency: Concurrency, registry: ProviderRegistry, extra: { lightSlots?: () => number } = {}): LocalJobOrchestrator {
   return new LocalJobOrchestrator({
     config: loadConfig({ projectsDir: path.join(tmp, 'projects') }),
     store,
@@ -52,6 +52,7 @@ function orchestrator(concurrency: Concurrency, registry: ProviderRegistry): Loc
     registry,
     bus: new EventBusRegistry(),
     setup: { getPreferences: async () => ({ autoUpdate: true, concurrency }) },
+    ...extra,
   });
 }
 
@@ -183,4 +184,25 @@ describe('turns on the graphics card', () => {
     expect([p20.id, other.id, p21.id].map((id) => rankOf?.(id))).toEqual([0, 1, 2]);
     await s.pauseAll(2000);
   }, 20_000);
+});
+
+describe('mixes and renders side by side (the processor allocator, 2026-11-30)', () => {
+  it.each([
+    [2, true],
+    [undefined, false],
+  ] as const)('with %s light slot(s) from the allocator, a second re-render starts at once: %s', async (slots, both) => {
+    const s = orchestrator({ mode: 'manual', maxProjects: 4 }, gpuRegistry(), slots ? { lightSlots: () => slots } : {});
+    const video = await writeDummyVideo(tmp);
+    const a = await s.createProject(createProjectInput(video, { name: 'Phần 1' }));
+    const b = await s.createProject(createProjectInput(video, { name: 'Phần 2' }));
+    await pausedAt(a.id, 'audio-mix');
+    await pausedAt(b.id, 'audio-mix');
+
+    const first = await s.runPipeline(a.id);
+    const second = await s.runPipeline(b.id);
+
+    expect(first.started).toBe(true);
+    expect(second.started).toBe(both);
+    await s.pauseAll(2000);
+  });
 });

@@ -2693,7 +2693,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         if ((done > 0 && Date.now() > deadline) || signal.aborted) {
           return text(`Re-voiced ${done} line(s); ${pending.length} still to do. Call regenerate_voices again to continue.${cpuNote()}`);
         }
-        const res = await api.post<{ engineFallback?: { packId: string; reason: 'busy' | 'memory' | 'failed'; busyWith?: string } }>(
+        const res = await api.post<{ engineFallback?: { packId: string; reason: 'busy' | 'memory' | 'slow' | 'failed'; busyWith?: string } }>(
           `/projects/${encodeURIComponent(projectId)}/segments/${encodeURIComponent(next.id)}/tts`,
           {},
           // How many are left, this one included: the app's activity list shows the batch's progress.
@@ -2707,7 +2707,9 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
               ? `the GPU was busy with ${f.busyWith ?? 'another job'}`
               : f.reason === 'memory'
                 ? `${f.packId} did not have enough free graphics memory to start (nothing to reinstall: another program on the graphics card took the room)`
-                : `${f.packId} could not start; reinstall it in Settings > Engines if this keeps happening`;
+                : f.reason === 'slow'
+                  ? `${f.packId} did not answer in time while starting (nothing to reinstall: the computer was busy, and the next start tries it again)`
+                  : `${f.packId} could not start; reinstall it in Settings > Engines if this keeps happening`;
         }
         wanted?.delete(next.id);
         done++;

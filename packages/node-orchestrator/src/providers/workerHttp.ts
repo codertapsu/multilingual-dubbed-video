@@ -180,28 +180,44 @@ export function sendJson(
   /** Extra request headers (a local LLM's key, say). */
   extraHeaders: Record<string, string> = {},
 ): Promise<RawWorkerResponse> {
-  return new Promise<RawWorkerResponse>((resolve, reject) => {
-    const target = new URL(url);
-    const transport = target.protocol === 'https:' ? https : http;
-    const headers: Record<string, string> = {
-      ...extraHeaders,
-      ...(payload !== undefined ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) } : {}),
-    };
-
-    const req = transport.request(target, { method, headers, signal }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer) => chunks.push(chunk));
-      res.on('end', () => {
-        const status = res.statusCode ?? 0;
-        resolve({ status, ok: status >= 200 && status < 300, text: Buffer.concat(chunks).toString('utf8') });
+  const target = new URL(url);
+  const transport = target.protocol === 'https:' ? https : http;
+  const headers: Record<string, string> = {
+    ...extraHeaders,
+    ...(payload !== undefined ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) } : {}),
+  };
+  const attempt = (fresh: boolean): Promise<RawWorkerResponse> =>
+    new Promise<RawWorkerResponse>((resolve, reject) => {
+      const req = transport.request(target, { method, headers, signal, ...(fresh ? { agent: false } : {}) }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          resolve({ status, ok: status >= 200 && status < 300, text: Buffer.concat(chunks).toString('utf8') });
+        });
+        res.on('error', reject);
       });
-      res.on('error', reject);
+      req.on('error', (err: NodeJS.ErrnoException) => {
+        // A kept-alive connection the server had already closed. While the
+        // backend's event loop stalls, it cannot see the close, and the next
+        // request goes out on the dead socket: two translation steps failed
+        // with ECONNRESET seconds after a model load, the engine still up
+        // (2026-11-29 06:58:29Z and 20:25:30Z). Node's advice: send again,
+        // once, on a new connection.
+        if (!fresh && req.reusedSocket && RESET_CODES.has(err.code ?? '') && !signal.aborted) {
+          attempt(true).then(resolve, reject);
+          return;
+        }
+        reject(err);
+      });
+      if (payload !== undefined) req.write(payload);
+      req.end();
     });
-    req.on('error', reject);
-    if (payload !== undefined) req.write(payload);
-    req.end();
-  });
+  return attempt(false);
 }
+
+/** A connection that the other side closed under a request. */
+const RESET_CODES: ReadonlySet<string> = new Set(['ECONNRESET', 'EPIPE']);
 
 /**
  * Probe a worker `GET /health` endpoint. Returns availability plus an optional

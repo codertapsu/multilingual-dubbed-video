@@ -163,7 +163,7 @@ const editableSettings = z
     useBurnedInSubtitles: z
       .boolean()
       .describe(
-        "Take the transcript from the subtitles burned into the picture, read as text on this computer, instead of speech-to-text: each subtitle becomes a line, timed by when it shows (names and wording as the video writes them). Needs the subtitle reader engine (install_engine ocr-rapid, ~250 MB); Chinese and English subtitles. When the engine is missing or the subtitles cannot be read, the speech is transcribed and get_project says why.",
+        "Take the transcript from the subtitles burned into the picture, read as text on this computer, instead of speech-to-text: each subtitle becomes a line, timed by when it shows (names and wording as the video writes them). Needs the subtitle reader engine (install_engine ocr-rapid, ~250 MB); Chinese and English subtitles. A long stretch with speech and no subtitle is transcribed by speech-to-text (a burned-in-gaps warning says how much). When the engine is missing or the subtitles cannot be read, the speech is transcribed and get_project says why.",
       ),
     holdFlaggedLines: z
       .boolean()

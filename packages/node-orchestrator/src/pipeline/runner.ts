@@ -156,7 +156,17 @@ import type { PipelineMediaService, SeparationService, TimelineSegmentInput } fr
 import type { AlignmentService } from '../providers/alignment/whisperxProvider.js';
 import type { DiarizationService } from '../providers/diarization/sherpaDiarizationProvider.js';
 import type { SubtitleOcrService, SubtitleRead } from '../providers/ocr/rapidOcrProvider.js';
-import { enoughRead, linesFromSubtitles, MIN_SUBTITLES, readingTimeOf } from './burnedInTranscript.js';
+import {
+  enoughRead,
+  gapWindows,
+  keepHeardInGap,
+  linesFromSubtitles,
+  MIN_SUBTITLES,
+  readingTimeOf,
+  subtitleGaps,
+  withGapLines,
+} from './burnedInTranscript.js';
+import { hearWindow, RETRANSCRIBE_WINDOW_MS, silenceTest, type HearDeps } from './retranscribe.js';
 import { detectLineSpeakers, readSpeakerProfiles, speakerDetectionProgress } from './diarization.js';
 import { hasSpeakableText, writeSilentClip } from './speakable.js';
 import { findLoopRanges, repairLoops, type LoopRange, type RepairedRange } from './loopRepair.js';
@@ -1242,7 +1252,9 @@ export class PipelineRunner {
       transcript = { segments: fromSite.segments, detectedLanguage: fromSite.language };
     } else if (fromPicture) {
       this.deps.logger.info(`Using the video's own subtitles (${fromPicture.length} lines read from the picture) instead of speech-to-text.`);
-      transcript = { segments: fromPicture, detectedLanguage: explicitLanguage };
+      // Where they show no line and someone speaks, speech-to-text listens.
+      const filled = await this.fillSubtitleGaps(paths, provider, model, explicitLanguage, fromPicture, endMs, signal, onProgress);
+      transcript = { segments: filled, detectedLanguage: explicitLanguage };
     } else try {
       transcript = await transcribeWith(provider);
     } catch (err) {
@@ -1988,6 +2000,119 @@ export class PipelineRunner {
         (built.translationRows > 0 ? ` ${built.translationRows} were bilingual: their translation row was left out.` : ''),
     );
     return built.lines;
+  }
+
+  /**
+   * Speech-to-text over the stretches the video's own subtitles leave without
+   * a line where the speech map hears speech (burnedInTranscript.ts
+   * subtitleGaps), merged into their lines. Phong Thủy Thiên Sư lost 64
+   * minutes of dialogue in 36 such stretches, put back by hand with
+   * retranscribe_range (claude-dubber, 2026-11-28). Each stretch goes through
+   * the STT step's loop pass (retranscribe.ts hearWindow), then loses what is
+   * made up there (keepHeardInGap). What each heard is kept in
+   * audio/subtitle_gaps.json, so a paused or retried step hears it once.
+   * Without a speech map or a way to cut the audio, the subtitles' lines as
+   * they are.
+   */
+  private async fillSubtitleGaps(
+    paths: WorkspacePaths,
+    provider: SttProviderRef,
+    model: string,
+    language: string | undefined,
+    read: TranscriptSegment[],
+    endMs: number,
+    signal: AbortSignal,
+    onProgress: StepProgress,
+  ): Promise<TranscriptSegment[]> {
+    const { logger } = this.deps;
+    const clip = this.deps.media.clip16kMono?.bind(this.deps.media);
+    if (!this.deps.speechMap || !clip) return read;
+    let regions: SpeechRegion[];
+    try {
+      regions = await cachedSpeechRegions(this.deps.speechMap, paths.original16kMonoWav, paths.speechRegionsJson, signal);
+    } catch (err) {
+      throwIfCancelled(signal);
+      logger.warn(`Could not map where speech is (${toAppError(err).message}): the stretches without subtitles are not transcribed.`);
+      return read;
+    }
+    const gaps = subtitleGaps(read, regions, endMs);
+    if (gaps.length === 0) return read;
+    const minutes = Math.max(1, Math.round(gaps.reduce((ms, g) => ms + (g.toMs - g.fromMs), 0) / 60_000));
+    logger.info(`The subtitles leave ${gaps.length} stretch(es) with speech and no line (${minutes} min in all): transcribing them...`);
+
+    const audio = await fsp.stat(paths.original16kMonoWav);
+    const key = { gaps: 1, provider: provider.id, model, language: language ?? null, audio: { size: audio.size, mtimeMs: Math.round(audio.mtimeMs) } };
+    type Heard = { fromMs: number; toMs: number; lines: TranscriptSegment[] };
+    const saved = await fsp
+      .readFile(paths.subtitleGapsJson, 'utf8')
+      .then((raw) => JSON.parse(raw) as { key?: unknown; heard?: Heard[] })
+      .catch(() => undefined);
+    const done = new Map<string, Heard>();
+    if (saved && JSON.stringify(saved.key) === JSON.stringify(key)) {
+      for (const h of saved.heard ?? []) done.set(`${h.fromMs}-${h.toMs}`, h);
+    }
+    const inSilence = silenceTest(regions);
+    const hear: HearDeps = {
+      decode: async (from, to, noContext, s, decodeOpts = {}) => {
+        await fsp.mkdir(paths.sttChunksDir, { recursive: true });
+        const clipPath = path.join(paths.sttChunksDir, `gap_${Math.round(from)}_${Math.round(to)}.wav`);
+        try {
+          await clip(paths.original16kMonoWav, clipPath, from, to, s);
+          const result = await provider.transcribe(
+            { audioPath: clipPath, language, model, wordTimestamps: true, noContext, ...(decodeOpts.listenToAll ? { vadFilter: false } : {}) },
+            s,
+          );
+          return result.segments.map((x) => ({ ...x, startMs: x.startMs + from, endMs: x.endMs + from }));
+        } finally {
+          await fsp.rm(clipPath, { force: true }).catch(() => undefined);
+        }
+      },
+      inSilence,
+    };
+
+    const heard: TranscriptSegment[] = [];
+    let silent = 0;
+    let repeats = 0;
+    for (const [i, gap] of gaps.entries()) {
+      throwIfCancelled(signal);
+      void onProgress(0.9 + (0.1 * i) / gaps.length, {
+        key: 'step-detail.subtitle-gaps',
+        params: { done: i, total: gaps.length },
+        text: `Transcribing the stretches without subtitles ${i}/${gaps.length}`,
+      });
+      const id = `${gap.fromMs}-${gap.toMs}`;
+      let lines = done.get(id)?.lines;
+      if (!lines) {
+        try {
+          lines = [];
+          for (const w of gapWindows(gap, regions, RETRANSCRIBE_WINDOW_MS)) lines.push(...(await hearWindow(hear, w, true, signal)).lines);
+        } catch (err) {
+          throwIfCancelled(signal);
+          logger.warn(`Speech-to-text could not transcribe ${formatClock(gap.fromMs)}–${formatClock(gap.toMs)} (${toAppError(err).message}): it keeps no line.`);
+          continue;
+        }
+        done.set(id, { fromMs: gap.fromMs, toMs: gap.toMs, lines });
+        await writeJsonAtomic(paths.subtitleGapsJson, { at: new Date().toISOString(), key, heard: [...done.values()] });
+      }
+      const kept = keepHeardInGap(lines, inSilence);
+      silent += kept.silent;
+      repeats += kept.repeats;
+      heard.push(...kept.lines);
+    }
+    logger.info(
+      `Speech-to-text heard ${heard.length} line(s) in the stretches without subtitles` +
+        `${silent > 0 ? `; ${silent} over no speech left out` : ''}${repeats > 0 ? `; ${repeats} repeat(s) of a line left out, the first marked LOOP?` : ''}.`,
+    );
+    if (heard.length === 0) return read;
+    onProgress.warn?.({
+      code: 'burned-in-gaps',
+      key: 'warning.burned-in-gaps',
+      params: { lines: heard.length, stretches: gaps.length, minutes },
+      message:
+        `The video's own subtitles left ${gaps.length} stretch(es) with speech and no subtitle (${minutes} min): ` +
+        `speech-to-text transcribed ${heard.length} line(s) there. Names in them may be misheard: look them over.`,
+    });
+    return withGapLines(read, heard);
   }
 
   /** The project's context engine (contextEngine.ts), logging every candidate it has to skip. */

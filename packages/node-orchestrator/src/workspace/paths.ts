@@ -51,6 +51,8 @@ export interface WorkspacePaths {
   readonly subtitlePresenceJson: string;
   /** What each of them says, read from the picture (pipeline/burnedInTranscript.ts). */
   readonly subtitleOcrJson: string;
+  /** What speech-to-text heard where those subtitles leave speech without a line (pipeline/burnedInTranscript.ts). */
+  readonly subtitleGapsJson: string;
   /**
    * Speaker detection's finished 10-minute parts of long audio, one JSON each,
    * so a pause or a retry resumes at the first missing part
@@ -157,6 +159,7 @@ export function workspacePaths(projectsDir: string, projectId: string): Workspac
     loopRangesJson: path.join(audioDir, 'loop_ranges.json'),
     subtitlePresenceJson: path.join(audioDir, 'subtitle_presence.json'),
     subtitleOcrJson: path.join(audioDir, 'subtitle_ocr.json'),
+    subtitleGapsJson: path.join(audioDir, 'subtitle_gaps.json'),
     diarizationChunksDir: path.join(audioDir, 'diarization-chunks'),
 
     sttChunksDir,

@@ -15,6 +15,9 @@ export function fallbackWarning(f: EngineFallback): { code: 'gpu-fallback'; mess
       : f.reason === 'memory'
         ? `"${f.packId}" did not have enough free graphics memory to start, so the next installed runtime was used. ` +
           'Nothing needs reinstalling: closing other programs that use the graphics card leaves it more room.'
-        : `"${f.packId}" could not start, so the next installed runtime was used (usually the CPU build). If it keeps happening, reinstall it in Settings → Engines.`;
+        : f.reason === 'slow'
+          ? `"${f.packId}" did not answer in time while starting, so this step used the next installed runtime. ` +
+            'Nothing needs reinstalling: the computer was busy (other dubs, renders, a large model loading), and the next step tries it again.'
+          : `"${f.packId}" could not start, so the next installed runtime was used (usually the CPU build). If it keeps happening, reinstall it in Settings → Engines.`;
   return { code: 'gpu-fallback', message, key: `warning.gpu-fallback-${f.reason}`, params: { pack: f.packId } };
 }

@@ -166,12 +166,13 @@ function omnivoiceEnv(packDir: string): Record<string, string> {
 /**
  * A preferred engine passed over for the next installed one: `busy` (another
  * owner held the GPU), `memory` (the card had too little free memory to
- * start it, even with more left free), `failed` (it would not start).
+ * start it, even with more left free), `slow` (it said it was listening, or
+ * was still loading, but did not answer in time), `failed` (it would not start).
  */
 export interface EngineFallback {
   packId: string;
   ownerId?: string;
-  reason: 'busy' | 'memory' | 'failed';
+  reason: 'busy' | 'memory' | 'slow' | 'failed';
   busyWith?: string;
 }
 
@@ -245,6 +246,67 @@ export function looksLikeGpuOutOfMemory(output: string): boolean {
 
 /** Start failures that were the graphics card's memory (looksLikeGpuOutOfMemory), for the fallback. */
 const outOfGpuMemory = new WeakSet<object>();
+
+/** Start failures that were a wait that ran out on an engine that was up or still loading: slow, not broken. */
+const startTimedOut = new WeakSet<object>();
+
+/**
+ * Whether an engine's output says its server is up: llama-server
+ * ("server_on_li: listening on http://…"), whisper-server ("whisper server
+ * listening at"), uvicorn ("Uvicorn running on"). Pure.
+ */
+export function engineSaysListening(output: string): boolean {
+  return /listening (?:on|at) https?:\/\/|Uvicorn running on https?:\/\//i.test(output);
+}
+
+/** The health probe's own timeout once the wait is over: one last, patient look. */
+const LAST_PROBE_TIMEOUT_MS = 10_000;
+/** However the engine looks, a start never waits longer than this. */
+const MAX_START_WAIT_MS = 10 * 60_000;
+
+/**
+ * Wait for a starting engine to answer its health probe. The wait ends at
+ * once when it crashes. Otherwise it runs `timeoutMs` past the LATER of its
+ * start, its last output line and its own "listening" line (an engine still
+ * loading a model is alive), up to {@link MAX_START_WAIT_MS}, then gives it
+ * one last probe with a longer timeout.
+ *
+ * TranslateGemma 27B was loaded and listening 23 s into its start, but the
+ * backend's event loop was frozen for 15.8 s and then 8.2 s, so the probes
+ * hardly ran: the 60-s wait ran out on a ready engine, which was killed
+ * and written off for the rest of the session (2026-11-29 13:14:03Z). Pure
+ * apart from what it is given.
+ */
+export async function waitForEngineReady(opts: {
+  probe: (timeoutMs?: number) => Promise<boolean>;
+  crashed: () => boolean;
+  /** When the engine last wrote output, and when it said it was listening (ms since epoch). */
+  lastOutputAt: () => number;
+  listeningAt: () => number | undefined;
+  timeoutMs: number;
+  intervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<boolean> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const started = now();
+  const hardEnd = started + Math.max(opts.timeoutMs, MAX_START_WAIT_MS);
+  const deadline = (): number =>
+    Math.min(hardEnd, Math.max(started, opts.lastOutputAt(), opts.listeningAt() ?? 0) + opts.timeoutMs);
+  for (;;) {
+    if (opts.crashed()) return false;
+    if (await opts.probe().catch(() => false)) return true;
+    if (opts.crashed()) return false;
+    if (now() >= deadline()) {
+      // Output that arrived while the loop was busy is read before deciding.
+      await sleep(0);
+      if (now() < deadline()) continue;
+      return !opts.crashed() && (await opts.probe(LAST_PROBE_TIMEOUT_MS).catch(() => false)) && !opts.crashed();
+    }
+    await sleep(opts.intervalMs ?? 500);
+  }
+}
 
 /** Built-in launch specs per provider/pack. */
 export const ENGINE_LAUNCH_SPECS: Record<string, EngineLaunchSpec> = {
@@ -546,7 +608,7 @@ export interface EngineManagerDeps {
   /** Spawn a process; defaults to node:child_process spawn. */
   spawnImpl?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess;
   /** Probe a health URL; resolves true when ready. Default: HTTP GET 200. */
-  healthProbe?: (url: string) => Promise<boolean>;
+  healthProbe?: (url: string, timeoutMs?: number) => Promise<boolean>;
   /** Allocate a free port. Default: ephemeral via net. */
   allocatePort?: () => Promise<number>;
   /** Logger. */
@@ -1011,7 +1073,12 @@ export class EngineManager {
         // too full to start it: the next step may find the room.
         const busy = lastError instanceof AppErrorException && lastError.code === 'ENGINE_BUSY';
         const memory = outOfGpuMemory.has(lastError as object);
-        if (!busy && !memory) this.unusablePacks.add(packId);
+        // Nor is an engine that was alive and only slow to answer: the CUDA
+        // build, listening 23 s into its start, was written off for the rest
+        // of the session because the backend's own stalls starved the probes,
+        // and every later translation ran on Vulkan (2026-11-29 13:14:03Z).
+        const slow = startTimedOut.has(lastError as object);
+        if (!busy && !memory && !slow) this.unusablePacks.add(packId);
         if (order.length > 1) {
           // Busy is not broken: telling the user to reinstall a working GPU
           // engine because llama.cpp held the card (2026-11-21) sent them the
@@ -1027,6 +1094,11 @@ export class EngineManager {
               `Engine pack "${packId}" did not have enough free graphics memory to start; falling back to the next installed runtime. ` +
                 'Nothing needs reinstalling: another program on the graphics card, or a model too big for it, took the room.',
             );
+          } else if (slow) {
+            this.deps.logger?.warn(
+              `Engine pack "${packId}" did not answer in time while starting; this step uses the next installed runtime. ` +
+                'Nothing needs reinstalling: the computer was busy, and the next start tries it again.',
+            );
           } else {
             this.deps.logger?.warn(
               `Engine pack "${packId}" could not start; falling back to the next installed runtime. ` +
@@ -1036,7 +1108,7 @@ export class EngineManager {
           this.deps.onFallback?.({
             packId,
             ...(owner ? { ownerId: owner } : {}),
-            reason: busy ? 'busy' : memory ? 'memory' : 'failed',
+            reason: busy ? 'busy' : memory ? 'memory' : slow ? 'slow' : 'failed',
             ...(busy && (this.heavyOwner ?? this.gatedBy) ? { busyWith: (this.heavyOwner ?? this.gatedBy)! } : {}),
           });
         }
@@ -1219,10 +1291,16 @@ export class EngineManager {
     // three hours, 2026-11-21) is otherwise lost.
     const engineLog = this.deps.logsDir ? new RotatingLog(engineLogFile(this.deps.logsDir, packId)) : undefined;
     engineLog?.write(`${new Date().toISOString()} --- started on port ${port}${opts.model ? ` with ${opts.model}` : ''}\n`);
+    // Signs of life for the start's wait (waitForEngineReady): an engine
+    // still writing, or one that says it is listening, is not stuck.
+    let lastOutputAt = Date.now();
+    let listeningAt: number | undefined;
     child.stderr?.on('data', (d: Buffer) => {
       const text = d.toString();
       stderrTail = (stderrTail + text).slice(-4000);
       engineLog?.write(stampLines(text));
+      lastOutputAt = Date.now();
+      if (listeningAt === undefined && engineSaysListening(text)) listeningAt = lastOutputAt;
     });
     let exitNote = '';
     let exitCode: number | null = null;
@@ -1279,16 +1357,38 @@ export class EngineManager {
     const healthUrl = `${baseUrl}${spec.healthPath ?? '/health'}`;
     // A crash ends the wait at once: an engine whose native library will not load
     // used to hold the user on a spinner for the full minute before saying so.
+    // One still loading, or saying it listens, is given more time.
+    const startTimeoutMs = this.deps.startTimeoutMs ?? 60_000;
     const ready =
-      (await waitFor(async () => crashed || (await probe(healthUrl)), this.deps.startTimeoutMs ?? 60_000)) && !crashed;
+      (await waitForEngineReady({
+        probe: (timeoutMs) => probe(healthUrl, timeoutMs),
+        crashed: () => crashed,
+        lastOutputAt: () => lastOutputAt,
+        listeningAt: () => listeningAt,
+        timeoutMs: startTimeoutMs,
+      })) && !crashed;
     if (!ready) {
+      // Decided BEFORE the stop below: its own SIGTERM marks the process as
+      // killed, and a start whose wait ran out was reported as "stopped while
+      // starting (process killed by SIGTERM)", then written off (13:14:03Z).
+      const diedByItself = crashed;
+      // Up, only not answering in time: it said it was listening (the
+      // backend's own stalls starved the probes, 13:14:03Z), or it was still
+      // writing when the wait reached its cap. One that went silent without
+      // ever listening is stuck, as the CUDA build hangs on a driver it
+      // cannot use: that one is still written off.
+      const slow = !diedByItself && (listeningAt !== undefined || Date.now() - lastOutputAt < startTimeoutMs);
       await stop();
       const tail = stderrTail.trim();
       const detail = tail ? ` Last engine output:\n${tail.slice(-1200)}` : '';
       // Say what happened. A process that exited in seconds was reported as
       // "did not become healthy in time" — as if it were slow — including the
       // whisper.cpp engine that died at once for want of a model (2026-11-16).
-      const what = crashed ? `stopped while starting${exitNote}` : 'did not become healthy in time';
+      const what = diedByItself
+        ? `stopped while starting${exitNote}`
+        : listeningAt !== undefined
+          ? 'said it was listening but did not answer in time'
+          : 'did not become healthy in time';
       this.deps.logger?.warn(`Engine "${packId}" ${what}.${detail}`);
       // On Windows a native library that will not load is nearly always the
       // Microsoft Visual C++ runtime, missing or older than the pack was built
@@ -1316,6 +1416,16 @@ export class EngineManager {
         });
         outOfGpuMemory.add(full);
         throw full;
+      }
+      // A computer busy with other dubs, renders or a big model's load, not a
+      // broken install.
+      if (slow) {
+        const busy = new AppErrorException('ENGINE_UNAVAILABLE', `Engine "${packId}" ${what}.${detail}`, {
+          remediation:
+            'The computer was too busy for the engine to answer in time (other dubs, renders, or a large model loading). Nothing needs reinstalling: run the step again, or let the other work finish first.',
+        });
+        startTimedOut.add(busy);
+        throw busy;
       }
       throw new AppErrorException(
         'ENGINE_UNAVAILABLE',
@@ -1470,9 +1580,9 @@ export function allocateEphemeralPort(): Promise<number> {
 }
 
 /** Default HTTP health probe: any non-5xx response counts as ready. */
-async function httpHealthProbe(url: string): Promise<boolean> {
+async function httpHealthProbe(url: string, timeoutMs = 2000): Promise<boolean> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
     return res.status < 500;
   } catch {
     return false;

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { cjkSubtitles, enoughRead, linesFromSubtitles, readingTimeOf, sourceText } from './burnedInTranscript.js';
+import {
+  cjkSubtitles,
+  enoughRead,
+  gapWindows,
+  keepHeardInGap,
+  linesFromSubtitles,
+  readingTimeOf,
+  sourceText,
+  subtitleGaps,
+  withGapLines,
+} from './burnedInTranscript.js';
 
 const ev = (startMs: number, endMs: number) => ({ startMs, endMs });
 const said = (text: string, confidence = 0.95) => ({ text, confidence });
@@ -62,5 +72,63 @@ describe('the video\'s own subtitles as its transcript (claude-dubber A3)', () =
     expect(cjkSubtitles([], 'en')).toBe(false);
     expect(cjkSubtitles([said('快跑'), said('别松'), said('OK')], 'auto')).toBe(true);
     expect(cjkSubtitles([said('Run'), said('Now'), said('快跑')], undefined)).toBe(false);
+  });
+});
+
+describe('speech the subtitles leave without a line (Phong Thủy Thiên Sư, claude-dubber 2026-11-28)', () => {
+  const line = (startMs: number, endMs: number, sourceText = 'x', id = 'seg_0001') => ({ id, index: 0, startMs, endMs, sourceText });
+
+  it('finds the long stretches with no line where the speech map hears enough speech, the head and the tail too', () => {
+    const lines = [line(40_000, 42_000), line(43_000, 45_000), line(120_000, 122_000)];
+    const regions = [ev(5_000, 30_000), ev(50_000, 90_000), ev(125_000, 128_000)];
+    // 0–40 s: 25 s of speech. 45–120 s: 40 s. 122–180 s: only 3 s, not enough.
+    expect(subtitleGaps(lines, regions, 180_000)).toEqual([
+      { fromMs: 0, toMs: 40_000, speechMs: 25_000 },
+      { fromMs: 45_000, toMs: 120_000, speechMs: 40_000 },
+    ]);
+    // A short pause between subtitles is never looked at, whatever it holds.
+    expect(subtitleGaps([line(0, 1000), line(20_000, 21_000)], [ev(0, 21_000)], 21_000)).toEqual([]);
+  });
+
+  it('cuts a long stretch in the widest pause of the minute before each limit', () => {
+    const regions = [ev(0, 540_000), ev(545_000, 600_000), ev(600_500, 1_000_000)];
+    expect(gapWindows({ fromMs: 0, toMs: 1_000_000 }, regions, 600_000)).toEqual([
+      { fromMs: 0, toMs: 542_500 },
+      { fromMs: 542_500, toMs: 1_000_000 },
+    ]);
+    // No pause at all: cut at the limit.
+    expect(gapWindows({ fromMs: 0, toMs: 700_000 }, [ev(0, 700_000)], 600_000)).toEqual([
+      { fromMs: 0, toMs: 600_000 },
+      { fromMs: 600_000, toMs: 700_000 },
+    ]);
+    expect(gapWindows({ fromMs: 5_000, toMs: 90_000 }, [], 600_000)).toEqual([{ fromMs: 5_000, toMs: 90_000 }]);
+  });
+
+  it('leaves out lines over no speech, and a line written again and again keeps only its first, marked for review', () => {
+    const heard = [
+      line(0, 2000, '你来了'),
+      line(10_000, 12_000, '字幕由某某提供'),
+      ...Array.from({ length: 5 }, (_, k) => line(20_000 + k * 3000, 22_000 + k * 3000, '我爱你 我爱你')),
+      line(40_000, 42_000, '走吧'),
+    ];
+    const silentAt = (from: number) => from >= 9_000 && from < 13_000;
+    const out = keepHeardInGap(heard, (from) => silentAt(from));
+    expect(out.lines.map((l) => [l.sourceText, l.loopSuspect ?? false])).toEqual([
+      ['你来了', false],
+      ['我爱你 我爱你', true],
+      ['走吧', false],
+    ]);
+    expect(out).toMatchObject({ silent: 1, repeats: 4 });
+    // Twice is speech: "走吧！走吧！" is said.
+    expect(keepHeardInGap([line(0, 1000, '走吧'), line(1000, 2000, '走吧！')]).lines).toHaveLength(2);
+  });
+
+  it('merges the heard lines into the subtitles\' lines in time order, numbered again', () => {
+    const merged = withGapLines([line(0, 1000, 'a', 'seg_0001'), line(90_000, 91_000, 'c', 'seg_0002')], [line(40_000, 41_000, 'b', 'seg_0001')]);
+    expect(merged.map((l) => [l.id, l.index, l.sourceText])).toEqual([
+      ['seg_0001', 0, 'a'],
+      ['seg_0002', 1, 'b'],
+      ['seg_0003', 2, 'c'],
+    ]);
   });
 });

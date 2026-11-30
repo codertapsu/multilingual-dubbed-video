@@ -13,6 +13,7 @@
  */
 import type { TranscriptSegment } from '@videodubber/shared';
 import { padSegmentIndex } from '../workspace/paths.js';
+import type { SpeechRegion } from './segmentTiming.js';
 import type { SubtitleSpan } from './subtitleCoverage.js';
 
 /** Fewer subtitles on screen (or read) than this: the band is not the dialogue's, speech-to-text runs. */
@@ -129,4 +130,120 @@ export function linesFromSubtitles(
 /** Whether what was read is enough to be the transcript (else speech-to-text runs). Pure. */
 export function enoughRead(result: Pick<BurnedInLines, 'lines'>, subtitles: number): boolean {
   return result.lines.length >= Math.max(MIN_SUBTITLES, MIN_READ_SHARE * subtitles);
+}
+
+// ---- Speech the subtitles leave out ------------------------------------------
+
+/** A stretch with no line from the subtitles at least this long is looked at for speech... */
+export const SUBTITLE_GAP_MIN_MS = 30_000;
+/** ...and transcribed by speech-to-text when the speech map hears this much in it. */
+export const SUBTITLE_GAP_MIN_SPEECH_MS = 12_000;
+
+/** One stretch the subtitles leave without a line, with the speech heard in it. */
+export interface SubtitleGap {
+  fromMs: number;
+  toMs: number;
+  speechMs: number;
+}
+
+/**
+ * The stretches the subtitles leave without a line where the speech map
+ * hears speech: a source burns no subtitles there (a scene, a part, a whole
+ * episode), or they could not be read. Phong Thủy Thiên Sư had 36 such
+ * stretches over 45 s, 64 minutes in all; part 17 lost a 6-minute one with
+ * 151 spoken lines, put back by hand (claude-dubber, 2026-11-28). Pure.
+ */
+export function subtitleGaps(
+  lines: readonly { startMs: number; endMs: number }[],
+  regions: readonly SpeechRegion[],
+  endMs: number,
+  opts: { minGapMs?: number; minSpeechMs?: number } = {},
+): SubtitleGap[] {
+  const minGap = opts.minGapMs ?? SUBTITLE_GAP_MIN_MS;
+  const minSpeech = opts.minSpeechMs ?? SUBTITLE_GAP_MIN_SPEECH_MS;
+  const speechIn = (from: number, to: number): number =>
+    regions.reduce((ms, r) => ms + Math.max(0, Math.min(to, r.endMs) - Math.max(from, r.startMs)), 0);
+  const gaps: SubtitleGap[] = [];
+  const consider = (from: number, to: number): void => {
+    if (to - from < minGap) return;
+    const speechMs = speechIn(from, to);
+    if (speechMs >= minSpeech) gaps.push({ fromMs: from, toMs: to, speechMs });
+  };
+  let cursor = 0;
+  for (const l of [...lines].sort((a, b) => a.startMs - b.startMs)) {
+    consider(cursor, Math.min(l.startMs, endMs));
+    cursor = Math.max(cursor, l.endMs);
+  }
+  consider(cursor, endMs);
+  return gaps;
+}
+
+/**
+ * A stretch cut into windows of at most `maxMs` for speech-to-text, each cut
+ * in the longest pause the speech map has in the minute before it, so no
+ * line is cut in two. Pure.
+ */
+export function gapWindows(gap: { fromMs: number; toMs: number }, regions: readonly SpeechRegion[], maxMs: number): { fromMs: number; toMs: number }[] {
+  const sorted = [...regions].filter((r) => r.endMs > gap.fromMs && r.startMs < gap.toMs).sort((a, b) => a.startMs - b.startMs);
+  const windows: { fromMs: number; toMs: number }[] = [];
+  let from = gap.fromMs;
+  while (gap.toMs - from > maxMs) {
+    const limit = from + maxMs;
+    let cut = limit;
+    let widest = 0;
+    for (let i = 0; i + 1 < sorted.length; i++) {
+      const pauseFrom = sorted[i]!.endMs;
+      const pauseTo = sorted[i + 1]!.startMs;
+      if (pauseTo <= pauseFrom || pauseTo < limit - 60_000 || pauseFrom > limit) continue;
+      const width = Math.min(pauseTo, limit) - Math.max(pauseFrom, limit - 60_000);
+      if (width > widest) {
+        widest = width;
+        cut = Math.round((Math.max(pauseFrom, limit - 60_000) + Math.min(pauseTo, limit)) / 2);
+      }
+    }
+    windows.push({ fromMs: from, toMs: cut });
+    from = cut;
+  }
+  windows.push({ fromMs: from, toMs: gap.toMs });
+  return windows;
+}
+
+/** A line said this many times or more in a row, in a stretch without subtitles, is speech-to-text making it up. */
+export const GAP_REPEAT_RUN = 3;
+
+/**
+ * What speech-to-text heard in a stretch without subtitles, less what it
+ * makes up there: a line with no speech under it (music, effects), and a
+ * line written again and again. Over a song Whisper wrote one line twenty
+ * times, and the loop check kept some of them as "heard again" (Phong Thủy
+ * Thiên Sư, 2026-11-28). A run keeps its first line, marked for review
+ * (`loopSuspect`, "LOOP?"). Pure.
+ */
+export function keepHeardInGap(
+  heard: readonly TranscriptSegment[],
+  inSilence?: (fromMs: number, toMs: number) => boolean,
+): { lines: TranscriptSegment[]; silent: number; repeats: number } {
+  const spoken = inSilence ? heard.filter((l) => !inSilence(l.startMs, l.endMs)) : [...heard];
+  const lines: TranscriptSegment[] = [];
+  let repeats = 0;
+  for (let i = 0; i < spoken.length; ) {
+    const same = comparable(spoken[i]!.sourceText);
+    let j = i + 1;
+    while (j < spoken.length && same !== '' && comparable(spoken[j]!.sourceText) === same) j++;
+    if (j - i >= GAP_REPEAT_RUN) {
+      lines.push({ ...spoken[i]!, loopSuspect: true });
+      repeats += j - i - 1;
+    } else {
+      lines.push(...spoken.slice(i, j));
+    }
+    i = j;
+  }
+  return { lines, silent: heard.length - spoken.length, repeats };
+}
+
+/** The subtitles' lines with what speech-to-text heard between them, in time order and numbered again. Pure. */
+export function withGapLines(read: readonly TranscriptSegment[], heard: readonly TranscriptSegment[]): TranscriptSegment[] {
+  return [...read, ...heard]
+    .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
+    .map((l, k) => ({ ...l, id: `seg_${padSegmentIndex(k + 1)}`, index: k }));
 }

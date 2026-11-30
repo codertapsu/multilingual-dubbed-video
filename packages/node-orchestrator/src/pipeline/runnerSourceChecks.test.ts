@@ -437,16 +437,19 @@ describe("stt: the video's own subtitles as the transcript (claude-dubber A3)", 
   };
   const events = Array.from({ length: 12 }, (_, k) => ({ startMs: k * 4000 + 500, endMs: k * 4000 + 2500 }));
 
-  async function reading(opts: { installed?: boolean; readable?: boolean; bilingual?: boolean } = {}) {
-    const stt = engine(() => makeSegments([[0, 3000, '我是语音识别']]));
+  async function reading(
+    opts: { installed?: boolean; readable?: boolean; bilingual?: boolean; durationMs?: number; stt?: ReturnType<typeof engine> } = {},
+  ) {
+    const durationMs = opts.durationMs ?? 60_000;
+    const stt = opts.stt ?? engine(() => makeSegments([[0, 3000, '我是语音识别']]));
     const b = await build({
-      durationMs: 60_000,
+      durationMs,
       settings: { sourceLanguage: 'zh-CN', useBurnedInSubtitles: true },
       stt,
-      speechMap: regionsOf([[0, 60_000]]),
+      speechMap: regionsOf([[0, durationMs]]),
     });
     b.deps.watermark = { detect: async () => detection };
-    b.media.scanSubtitlePresence = async () => ({ fps: 5, startMs: 0, endMs: 60_000, frames: 300, framesWithText: 120, events });
+    b.media.scanSubtitlePresence = async () => ({ fps: 5, startMs: 0, endMs: durationMs, frames: durationMs / 200, framesWithText: 120, events });
     const cuts: { timesMs: readonly number[]; outputPath: string }[] = [];
     b.media.readBandFrames = async (_video, input) => {
       cuts.push(input);
@@ -487,6 +490,28 @@ describe("stt: the video's own subtitles as the transcript (claude-dubber A3)", 
     await new PipelineRunner(b.deps).run(await store.getProject(b.project.id), { signal: new AbortController().signal, retryFromStep: 'stt' });
     expect(reads()).toBe(1);
     expect(stt.asked).toEqual([]);
+  });
+
+  it('speech-to-text hears a stretch the subtitles leave without a line, once (Phong Thủy Thiên Sư, 2026-11-28)', async () => {
+    // The subtitles stop at 46.5 s; someone speaks to the end, at 120 s.
+    const stt = engine(() => [], () => makeSegments([[1000, 3000, '没有字幕的这句话']]));
+    const { b } = await reading({ durationMs: 120_000, stt });
+    await runToStt(b);
+
+    const lines = await sourceLines(b);
+    expect(lines).toHaveLength(13);
+    expect(lines.slice(0, 12).map((l) => l.sourceText)).toEqual(events.map((_, i) => said(i)));
+    expect(lines[12]).toMatchObject({ id: 'seg_0013', sourceText: '没有字幕的这句话', startMs: 47_500, endMs: 49_500 });
+    expect(stt.asked).toHaveLength(1);
+    expect(stt.asked[0]).toMatchObject({ noContext: true, audioPath: expect.stringContaining('gap_46500_120000') });
+    expect(await warningsOf(b.project.id)).toContainEqual(
+      expect.objectContaining({ code: 'burned-in-gaps', key: 'warning.burned-in-gaps', step: 'stt', params: { lines: 1, stretches: 1, minutes: 1 } }),
+    );
+
+    // A retry hears nothing again: what each stretch said is kept.
+    await new PipelineRunner(b.deps).run(await store.getProject(b.project.id), { signal: new AbortController().signal, retryFromStep: 'stt' });
+    expect(stt.asked).toHaveLength(1);
+    expect(await sourceLines(b)).toHaveLength(13);
   });
 
   it('keeps only the Chinese row of bilingual subtitles, and says how many were (Phong Thủy Thiên Sư, 2026-11-27)', async () => {

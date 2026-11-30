@@ -1871,7 +1871,7 @@
     "hold-flagged": "Stop before voicing while lines still fail the translation checks",
     "hold-flagged-hint": "The app checks every translated line (Chinese letters or a pinyin name in a Vietnamese line, no tone marks, \"he/she\" alternatives, an untranslated line) and repairs what fails twice with the review model or Gemma. With this on, lines that still fail stop the dub before any voice is made, so you fix them first; continuing voices the lines as they are then. Off: they are voiced and listed in a warning.",
     "use-burned-in": "Use the subtitles burned into the picture as the transcript",
-    "use-burned-in-hint": "For a video whose own subtitles are drawn into the picture (most Chinese dramas): the app reads them as text on this computer and makes each one a line, timed by when it shows, instead of transcribing the speech. Names and wording are the video's own. Reads Chinese and English subtitles, in a few minutes per hour of video. If they cannot be read, the speech is transcribed as usual and a warning says why.",
+    "use-burned-in-hint": "For a video whose own subtitles are drawn into the picture (most Chinese dramas): the app reads them as text on this computer and makes each one a line, timed by when it shows, instead of transcribing the speech. Names and wording are the video's own. Reads Chinese and English subtitles, in a few minutes per hour of video. Where a long stretch has speech but no subtitle, speech-to-text transcribes it, and a warning says how much. If they cannot be read, the speech is transcribed as usual and a warning says why.",
     "ocr-install": "Install the subtitle reader (~250 MB)",
     "ocr-installing": "Installing the subtitle reader…"
   },
@@ -2682,6 +2682,7 @@
     "burned-in-few": "The video's own subtitles could not be its transcript: only {{count}} subtitle(s) showed in the picture. Speech-to-text transcribed it instead.",
     "burned-in-failed": "The video's own subtitles could not be its transcript: reading them failed ({{reason}}). Speech-to-text transcribed it instead.",
     "burned-in-unreadable": "The video's own subtitles could not be its transcript: only {{count}} of the {{total}} subtitles could be read. Speech-to-text transcribed it instead.",
+    "burned-in-gaps": "The video's own subtitles left {{stretches}} stretch(es) with speech and no subtitle ({{minutes}} min): speech-to-text transcribed {{lines}} line(s) there. Names in them may be misheard: look them over.",
     "ad-tail": "From {{from}} to the end ({{end}}) the same advert banner stays on the picture: speech-to-text stopped there, so the advert is not dubbed. To dub the whole video, turn off “Stop where an advert tail begins” and redo from speech-to-text.",
     "ad-tail-series": "From {{from}} to the end ({{end}}) the same advert banner stays on the picture: speech-to-text stopped there and the series ends there, so the advert is not dubbed. To dub the whole video, turn off “Stop where an advert tail begins” and redo the series from speech-to-text."
   },
@@ -2740,6 +2741,7 @@
     "subtitle-check": "Reading the video's own subtitles {{percent}}%",
     "subtitle-frames": "Cutting the subtitles from the picture {{percent}}%",
     "subtitle-reading": "Reading the subtitles {{done}}/{{total}}",
+    "subtitle-gaps": "Transcribing the stretches without subtitles {{done}}/{{total}}",
     "gpu-wait": "Waiting for its turn on the graphics card",
     "gpu-wait-dub": "Waiting for the graphics card: “{{name}}” is using it",
     "gpu-wait-edit": "Waiting for the graphics card: an edit in “{{name}}” is using it",

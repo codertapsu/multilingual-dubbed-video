@@ -1871,7 +1871,7 @@
     "hold-flagged": "Dừng trước khi tạo giọng nếu còn câu dịch chưa đạt kiểm tra",
     "hold-flagged-hint": "Ứng dụng kiểm tra từng câu dịch (còn chữ Hán hay tên phiên âm pinyin trong câu tiếng Việt, thiếu dấu, viết kiểu \"anh/chị\", câu chưa dịch) và sửa câu lỗi hai lần bằng mô hình rà soát hoặc Gemma. Khi bật, nếu vẫn còn câu lỗi, quá trình lồng tiếng dừng lại trước khi tạo giọng để bạn sửa trước; bấm tiếp tục thì các câu được đọc đúng như lúc đó. Khi tắt: các câu ấy vẫn được đọc và được liệt kê trong một cảnh báo.",
     "use-burned-in": "Dùng phụ đề in sẵn trên hình làm bản chép lời",
-    "use-burned-in-hint": "Dành cho video có phụ đề in sẵn trên hình (phần lớn phim Trung Quốc): ứng dụng đọc chữ của phụ đề ngay trên máy này và biến mỗi phụ đề thành một câu, theo đúng lúc nó hiện, thay vì chép lời từ giọng nói. Tên riêng và câu chữ giữ đúng như trong video. Đọc được phụ đề tiếng Trung và tiếng Anh, mất vài phút cho mỗi giờ video. Nếu không đọc được, giọng nói sẽ được chép lời như bình thường và một cảnh báo sẽ nói lý do.",
+    "use-burned-in-hint": "Dành cho video có phụ đề in sẵn trên hình (phần lớn phim Trung Quốc): ứng dụng đọc chữ của phụ đề ngay trên máy này và biến mỗi phụ đề thành một câu, theo đúng lúc nó hiện, thay vì chép lời từ giọng nói. Tên riêng và câu chữ giữ đúng như trong video. Đọc được phụ đề tiếng Trung và tiếng Anh, mất vài phút cho mỗi giờ video. Ở những đoạn dài có người nói mà không có phụ đề, giọng nói sẽ được chép lời, và một cảnh báo cho biết bao nhiêu. Nếu không đọc được, giọng nói sẽ được chép lời như bình thường và một cảnh báo sẽ nói lý do.",
     "ocr-install": "Cài trình đọc phụ đề (~250 MB)",
     "ocr-installing": "Đang cài trình đọc phụ đề…"
   },
@@ -2682,6 +2682,7 @@
     "burned-in-few": "Không dùng được phụ đề in sẵn của video làm bản chép lời: chỉ có {{count}} phụ đề hiện trên hình. Đã chép lời từ giọng nói thay thế.",
     "burned-in-failed": "Không dùng được phụ đề in sẵn của video làm bản chép lời: đọc phụ đề bị lỗi ({{reason}}). Đã chép lời từ giọng nói thay thế.",
     "burned-in-unreadable": "Không dùng được phụ đề in sẵn của video làm bản chép lời: chỉ đọc được {{count}} trên {{total}} phụ đề. Đã chép lời từ giọng nói thay thế.",
+    "burned-in-gaps": "Phụ đề in sẵn của video bỏ trống {{stretches}} đoạn có người nói mà không có phụ đề ({{minutes}} phút): đã chép lời từ giọng nói được {{lines}} câu ở đó. Tên riêng trong các câu này có thể bị nghe nhầm, hãy xem lại.",
     "ad-tail": "Từ {{from}} đến hết video ({{end}}), cùng một biểu ngữ quảng cáo nằm yên trên hình: bước nhận dạng lời thoại đã dừng ở đó nên phần quảng cáo không bị lồng tiếng. Muốn lồng tiếng cả video, hãy tắt “Dừng ở chỗ bắt đầu đoạn quảng cáo cuối video” rồi làm lại từ bước nhận dạng lời thoại.",
     "ad-tail-series": "Từ {{from}} đến hết video ({{end}}), cùng một biểu ngữ quảng cáo nằm yên trên hình: bước nhận dạng lời thoại đã dừng ở đó và loạt phần cũng kết thúc ở đó, nên phần quảng cáo không bị lồng tiếng. Muốn lồng tiếng cả video, hãy tắt “Dừng ở chỗ bắt đầu đoạn quảng cáo cuối video” rồi làm lại loạt phần từ bước nhận dạng lời thoại."
   },
@@ -2740,6 +2741,7 @@
     "subtitle-check": "Đang đọc phụ đề có sẵn của video {{percent}}%",
     "subtitle-frames": "Đang cắt phụ đề từ hình {{percent}}%",
     "subtitle-reading": "Đang đọc phụ đề {{done}}/{{total}}",
+    "subtitle-gaps": "Đang chép lời những đoạn không có phụ đề {{done}}/{{total}}",
     "gpu-wait": "Đang chờ tới lượt dùng GPU",
     "gpu-wait-dub": "Đang chờ GPU: “{{name}}” đang dùng",
     "gpu-wait-edit": "Đang chờ GPU: một thao tác sửa trong “{{name}}” đang dùng",

@@ -209,7 +209,11 @@ transcript instead: one frame per subtitle (`readBandFrames`) read by the `ocr-r
 (`vd_ocr`, the PP-OCRv4 recogniser on each text line's box only), falling back to STT with a
 `burned-in-fallback` warning, never silently. The engine returns each row (`texts`), and a
 CJK source keeps only its own script's rows (`sourceText`): a bilingual stretch, Chinese above
-English, made 3,576 lines that said both.
+English, made 3,576 lines that said both. Where they leave 30 s or more without a line and the
+speech map hears 12 s of speech in it, STT hears that stretch (`fillSubtitleGaps`: the loop pass,
+then `keepHeardInGap` drops lines over no speech and keeps the first of a repeated run as LOOP?),
+kept in `audio/subtitle_gaps.json` and said in a `burned-in-gaps` warning. Phong Thủy Thiên Sư
+lost 64 minutes of dialogue in 36 such stretches before this.
 
 **Lines that fail the checks get a second try before voicing** (end of the refine step,
 `dubPasses.retryFailingLines`): told the words at fault and the sheet's names, never touching a

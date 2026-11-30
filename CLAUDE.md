@@ -246,7 +246,8 @@ invariants — a line never moves past a neighbour or creates an overlap — and
 `apps/desktop/.../studio/timeline-math.ts` MIRRORS them so the UI never offers an edit the
 server refuses. Change one, change both. A timing edit re-fits every unit from the clip
 durations on disk (no re-synthesis) and also writes `source.json`. Lines carry `voiceId`,
-`speakingRate`, `locked` (auto-fit / refine never rewrite it) and `ttsStale`. Regenerating
+`speakingRate`, `locked` (translation, auto-fit and refine never rewrite it: a translation keeps a
+locked line whose source has the same id and words, `lockedLines.ts`) and `ttsStale`. Regenerating
 before alignment must not create a partial `translated.aligned.json`. Editor writes are
 atomic (`writeJsonAtomic` / `writeTextAtomic`). The desktop package now runs vitest for its
 pure modules (`*.spec.ts`, excluded from the Angular build) after the i18n check.

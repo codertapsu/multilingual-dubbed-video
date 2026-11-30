@@ -2567,7 +2567,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Write translations',
       description:
-        'Save translated text for lines (ids from get_transcript). Keep each line within its budget and its meaning; never merge or split lines. A line you change is locked, so automatic shortening never overwrites it, and its voice is marked out of date (regenerate_voices, or start_dubbing when paused for review). Before any translation exists, every line must be included in one call.',
+        'Save translated text for lines (ids from get_transcript). Keep each line within its budget and its meaning; never merge or split lines. A line you change is locked, so automatic shortening never overwrites it, nor does a new translation while its source line stays the same, and its voice is marked out of date (regenerate_voices, or start_dubbing when paused for review). Before any translation exists, every line must be included in one call.',
       inputSchema: z.object({
         projectId: z.string(),
         lines: z.array(z.object({ id: z.string(), text: z.string() })).min(1),

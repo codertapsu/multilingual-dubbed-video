@@ -167,6 +167,7 @@ import {
   withGapLines,
 } from './burnedInTranscript.js';
 import { hearWindow, RETRANSCRIBE_WINDOW_MS, silenceTest, type HearDeps } from './retranscribe.js';
+import { lockedTranslations } from './lockedLines.js';
 import { detectLineSpeakers, readSpeakerProfiles, speakerDetectionProgress } from './diarization.js';
 import { hasSpeakableText, writeSilentClip } from './speakable.js';
 import { findLoopRanges, repairLoops, type LoopRange, type RepairedRange } from './loopRepair.js';
@@ -2201,10 +2202,17 @@ export class PipelineRunner {
     const sourceSegments = await readSegments(paths.sourceJson);
     const languages = { sourceLanguage: settings.sourceLanguage, targetLanguage: settings.targetLanguage };
     const rate = await this.speechRateFor(project);
+    // Locked lines are the user's: kept as they are, whatever this step
+    // translates (lockedLines.ts). With every line locked, nothing is.
+    const kept = lockedTranslations(sourceSegments, await readSegments(paths.translatedJson).catch(() => []));
+    const allKept = sourceSegments.length > 0 && kept.size === sourceSegments.length;
     this.deps.logger.info(
-      `Translating ${sourceSegments.length} segments ${settings.sourceLanguage} -> ${settings.targetLanguage} with "${provider.id}"` +
-        (rate.perSecond !== undefined ? ` (line lengths budgeted at ${rate.perSecond.toFixed(2)} units/s, ${rate.source})` : '') +
-        '...',
+      allKept
+        ? `Every one of the ${sourceSegments.length} lines is translated and locked: kept as it is, nothing to translate.`
+        : `Translating ${sourceSegments.length - kept.size} segments ${settings.sourceLanguage} -> ${settings.targetLanguage} with "${provider.id}"` +
+            (kept.size > 0 ? ` (${kept.size} locked line(s) kept as they are)` : '') +
+            (rate.perSecond !== undefined ? ` (line lengths budgeted at ${rate.perSecond.toFixed(2)} units/s, ${rate.source})` : '') +
+            '...',
     );
     const reportPath = translationReportPath(paths.subtitlesDir);
     // A new translation starts a new report: the previous run's review and
@@ -2235,7 +2243,7 @@ export class PipelineRunner {
       ? { status: 'provided', at: new Date().toISOString() }
       : undefined;
     const wantSheet =
-      !documentContext && translationContextEnabled() && sourceSegments.length >= MIN_SEGMENTS_FOR_ANALYSIS;
+      !allKept && !documentContext && translationContextEnabled() && sourceSegments.length >= MIN_SEGMENTS_FOR_ANALYSIS;
     const contextEngine = this.contextEngineFor(project);
     if (wantSheet && isTranslationRefiner(provider)) {
       ({ sheet: documentContext, status: sheetStatus } = await this.generateSheet(
@@ -2290,10 +2298,13 @@ export class PipelineRunner {
       return { saved, writer: new TranslationCheckpointWriter(paths.translationCheckpointJson, key, saved) };
     };
     let checkpoint = await checkpointFor(provider);
+    // A translator that takes lines it was given as done skips the locked
+    // ones (and reads them as context); any other is overruled below.
+    const keptTexts = [...kept].map(([id, line]) => [id, line.translatedText ?? ''] as const);
     const translateWith = async (p: TranslationProviderRef) => {
       const resumable: DubbingTranslationInput = {
         ...input,
-        resume: checkpoint.saved,
+        resume: keptTexts.length > 0 ? new Map([...checkpoint.saved, ...keptTexts]) : checkpoint.saved,
         onBatch: (lines) => checkpoint.writer.add(lines),
       };
       try {
@@ -2305,7 +2316,9 @@ export class PipelineRunner {
     };
     let result: Awaited<ReturnType<TranslationProviderRef['translateSegments']>>;
     try {
-      result = await translateWith(provider);
+      result = allKept
+        ? { segments: keptTexts.map(([id, translatedText]) => ({ id, translatedText })) }
+        : await translateWith(provider);
     } catch (err) {
       const fallback = this.translationFallbackFor(project, provider.id, err);
       if (!fallback || signal.aborted) throw err;
@@ -2372,10 +2385,16 @@ export class PipelineRunner {
       );
     }
 
-    const merged: TranscriptSegment[] = sourceSegments.map((s) => ({
-      ...s,
-      translatedText: byId.get(s.id) ?? s.translatedText ?? '',
-    }));
+    // A locked line is the saved one, its voice and fixes with it, under the
+    // speaker the transcript gives it now.
+    const merged: TranscriptSegment[] = sourceSegments.map((s) => {
+      const locked = kept.get(s.id);
+      if (locked) {
+        const { speakerId: _was, ...line } = locked;
+        return { ...line, ...(s.speakerId ? { speakerId: s.speakerId } : {}) };
+      }
+      return { ...s, translatedText: byId.get(s.id) ?? s.translatedText ?? '' };
+    });
 
     // Check every line (lineQuality.ts): Chinese left in a Vietnamese line,
     // pinyin names, "/" hedges, untranslated lines. Failures get ONE repair by

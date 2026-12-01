@@ -114,7 +114,14 @@ describe('rescanning the subtitles of a transcript (rescan_subtitles)', () => {
     const dry = await finished(orchestrator, id, (await orchestrator.rescanSubtitles(id)).job.id);
     expect(dry).toMatchObject({ state: 'done', result: { applied: false, added: 1, split: 1, subtitles: { before: 5, now: 6 }, readNow: 3 } });
     expect(await segmentsOf(paths.sourceJson)).toEqual(LINES);
-    const report = JSON.parse(await fsp.readFile(dry.result!.reportPath, 'utf8')) as { changes: { kind: string; text: string }[] };
+    const report = JSON.parse(await fsp.readFile(dry.result!.reportPath, 'utf8')) as {
+      changes: { kind: string; text: string }[];
+      skipped: unknown[];
+      skipCounts: Record<string, number>;
+    };
+    // The counts by reason and every skip itself, both kept.
+    expect(Array.isArray(report.skipped)).toBe(true);
+    expect(report.skipCounts).toEqual(dry.result!.skipped);
     expect(report.changes.map((c) => [c.kind, c.text])).toEqual([
       ['split', '圣僧点化'],
       ['added', '好人难做'],

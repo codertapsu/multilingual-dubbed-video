@@ -194,6 +194,95 @@ describe('merging them into the transcript', () => {
   });
 });
 
+/** No two lines of a plan overlap, and none ends before it starts: the write refuses the whole merge on one. */
+function expectNoOverlaps(lines: readonly TranscriptSegment[]): void {
+  for (const [i, l] of lines.entries()) {
+    expect(l.endMs, l.id).toBeGreaterThan(l.startMs);
+    if (i > 0) expect(l.startMs, l.id).toBeGreaterThanOrEqual(lines[i - 1]!.endMs);
+  }
+}
+
+describe('a merge never overlaps its neighbours (Tây Du Ký dry run, 0.28.0: 26 of 1,788)', () => {
+  it('drops a part a neighbour already says: the new scan cut where the old one did not', () => {
+    // 0:23.8: the old scan had the two subtitles apart already, cut at 25.8 s;
+    // the new one cuts at 25.0/25.2, so its second part reaches into the line
+    // that already says it.
+    const lines = [
+      line('seg_0010', 21400, 23800, '非要凡人历经千难万险', { speakerId: 'SPEAKER_100' }),
+      line('seg_0011', 23800, 25800, '去求取真经', { speakerId: 'SPEAKER_100' }),
+      line('seg_0012', 25800, 26400, '是渡人还是戏人', { speakerId: 'SPEAKER_100' }),
+    ];
+    const plan = planSubtitleMerge({
+      lines,
+      oldEvents: [ev(21400, 23800), ev(23800, 25800), ev(25800, 26400)],
+      newEvents: [ev(21400, 23800), ev(23800, 25000), ev(25200, 26400)],
+      reads: reads([
+        [1, read('去求取真经')],
+        [2, read('是渡人还是戏人')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.changes).toEqual([]);
+    // Nothing came in: the line keeps its own time.
+    expect(plan.lines.map((l) => [l.startMs, l.endMs])).toEqual([
+      [21400, 23800],
+      [23800, 25800],
+      [25800, 26400],
+    ]);
+    expect(plan.skipped).toMatchObject([{ reason: 'repeat', text: '是渡人还是戏人' }]);
+  });
+
+  it('trims a missing subtitle that reaches into the next line', () => {
+    // 21:29: 受了因果 was hidden between 收他为徒 and 若他不离, and its frames run 200 ms into the next line.
+    const lines = [
+      line('seg_0648', 1288800, 1289400, '贫僧心中已', { speakerId: 'SPEAKER_100' }),
+      line('seg_0649', 1289400, 1290600, '收他为徒', { speakerId: 'SPEAKER_100' }),
+      line('seg_0650', 1290600, 1291800, '若他不离', { speakerId: 'SPEAKER_100' }),
+    ];
+    const plan = planSubtitleMerge({
+      lines,
+      oldEvents: [ev(1288800, 1289400), ev(1289400, 1290600), ev(1290600, 1291800)],
+      newEvents: [ev(1288800, 1289400), ev(1289400, 1290000), ev(1290200, 1290800), ev(1291000, 1291800)],
+      reads: reads([
+        [1, read('收他为徒')],
+        [2, read('受了因果')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.lines.map((l) => [l.startMs, l.endMs, l.sourceText])).toEqual([
+      [1288800, 1289400, '贫僧心中已'],
+      [1289400, 1290000, '收他为徒'],
+      [1290200, 1290600, '受了因果'],
+      [1290600, 1291800, '若他不离'],
+    ]);
+    expectNoOverlaps(plan.lines);
+  });
+
+  it('leaves alone a line whose time does not fit its own subtitle, and says so', () => {
+    // 4:22:52: 猴哥师弟's time was moved onto the speech, after its subtitle ended.
+    const lines = [
+      line('seg_7790', 15773900, 15774800, '猴哥师弟', { speakerId: 'SPEAKER_102' }),
+      line('seg_7791', 15774800, 15776000, '先救师傅走', { speakerId: 'SPEAKER_102' }),
+    ];
+    const plan = planSubtitleMerge({
+      lines,
+      oldEvents: [ev(15772600, 15774800), ev(15774800, 15776000)],
+      newEvents: [ev(15772600, 15773800), ev(15773800, 15774800), ev(15774800, 15776000)],
+      reads: reads([
+        [0, read('猴哥师弟')],
+        [1, read('莫要恋战')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.changes).toEqual([]);
+    expect(plan.lines.map((l) => [l.startMs, l.endMs])).toEqual([
+      [15773900, 15774800],
+      [15774800, 15776000],
+    ]);
+    expect(plan.skipped).toMatchObject([{ reason: 'unsure', lineId: 'seg_7790' }]);
+  });
+});
+
 describe('a read as a line keeps it', () => {
   it('without the channel badge (and its misreads), # and 丨, or a bracket without its pair', () => {
     expect(cleanSubtitleText('你可愿西行#')).toBe('你可愿西行');

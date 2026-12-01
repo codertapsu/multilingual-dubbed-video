@@ -1355,7 +1355,7 @@
     "allowed-phrases-ph": "Cách nhau bằng dấu phẩy, ví dụ: anh hùng, tôi luyện",
     "allowed-phrases-hint": "Những cụm từ có chứa từ cần tránh nhưng vẫn dùng được (anh hùng, bề tôi). Tên nhân vật và cách dịch trong bảng thuật ngữ luôn được phép.",
     "period-drama": "Điền sẵn cho phim cổ trang",
-    "period-drama-title": "Thêm các cách xưng hô hiện đại mà phim cổ trang tránh dùng (tôi, bạn, anh, em…) và các cụm từ thường gặp có chứa chúng (anh hùng, tôi luyện…). Bạn vẫn sửa được cả hai danh sách.",
+    "period-drama-title": "Chỉ dùng cho phim lấy bối cảnh ngày xưa: trong phim hiện đại, những từ này là đúng. Thêm các cách xưng hô hiện đại mà phim cổ trang tránh dùng (tôi, bạn, anh, em…) và các cụm từ thường gặp có chứa chúng (anh hùng, tôi luyện…). Bạn vẫn sửa được cả hai danh sách.",
     "cast": "Nhân vật",
     "cast-name-ph": "Tên / nhãn",
     "cast-role-ph": "Vai trò (ví dụ giáo viên, người dẫn)",

@@ -104,6 +104,47 @@ describe('a word the character sheet bans (finding #14)', () => {
     expect(out.repaired).toEqual([{ id: 'seg_0001', before: 'Tôi đi sau.', after: 'Lão Trư đi sau.' }]);
   });
 
+  it('tells the repair who speaks and what the pronoun guide says of them (Tây Du Ký part 4, seg_0727)', async () => {
+    // The whole guide was in the header, and the second try still kept "tôi"
+    // twice in Đường Tăng's line to a ghost: the line said only its speaker id.
+    const tdk = {
+      ...sheet,
+      cast: [
+        { name: 'Đường Tăng / Huyền Trang (唐僧 / 玄奘 / 三藏)', role: 'thánh tăng thỉnh kinh', speakerId: 'SPEAKER_100' },
+        { name: 'Oan hồn (男鬼)', speakerId: 'SPEAKER_138' },
+      ],
+      pronounGuide:
+        "BỐI CẢNH CỔ TRANG: tuyệt đối không dùng 'tôi', 'bạn'. Quan Âm với Đường Tăng: xưng 'ta', gọi 'ngươi'. " +
+        "Đường Tăng: với yêu quái và người lạ xưng 'bần tăng', gọi đối phương theo thân phận (thí chủ, đại vương). " +
+        "Ngộ Không gọi Bát Giới 'Ngốc Tử'. Các đồ đệ gọi Huyền Trang 'sư phụ', xưng 'con'.",
+    };
+    const lines = [{ ...line('seg_0727', '你谢贫僧度了冤魂那你呢', 'Ông cảm ơn tôi đã giúp linh hồn, còn ông thì sao?'), speakerId: 'SPEAKER_100' }];
+    const engine = chat(() => 'Thí chủ tạ ơn bần tăng độ oan hồn, còn thí chủ thì sao?');
+    const out = await retryFailingLines({ ...zhVi, segments: lines, documentContext: tdk }, engine);
+    const prompt = engine.prompts[0]!;
+    expect(prompt).toContain('seg_0727 (SPEAKER_100 = Đường Tăng / Huyền Trang)');
+    const notes = prompt.split('\n').find((l) => l.includes('how Đường Tăng / Huyền Trang speaks'))!;
+    // The guide's sentences that name him, and none of the others.
+    expect(notes).toContain("xưng 'bần tăng', gọi đối phương theo thân phận (thí chủ, đại vương).");
+    expect(notes).toContain("Các đồ đệ gọi Huyền Trang 'sư phụ', xưng 'con'.");
+    expect(notes).not.toContain('Ngốc Tử');
+    expect(notes).not.toContain('BỐI CẢNH');
+    expect(out.repaired.map((r) => r.after)).toEqual(['Thí chủ tạ ơn bần tăng độ oan hồn, còn thí chủ thì sao?']);
+  });
+
+  it('gives no speaker notes to a line whose fault is not a banned word, or whose speaker the sheet does not name', async () => {
+    const tdk = { ...sheet, cast: [{ name: 'Đường Tăng', speakerId: 'SPEAKER_100' }], pronounGuide: "Đường Tăng xưng 'bần tăng'." };
+    const lines = [
+      { ...line('seg_0001', '孙悟空', 'Sun Wukong đây.'), speakerId: 'SPEAKER_100' },
+      { ...line('seg_0002', '我来了', 'Tôi đến rồi.', 2000, 4000), speakerId: 'SPEAKER_007' },
+    ];
+    const engine = chat(() => '');
+    await retryFailingLines({ ...zhVi, segments: lines, documentContext: tdk }, engine);
+    expect(engine.prompts.length).toBeGreaterThan(0);
+    for (const p of engine.prompts) expect(p).not.toMatch(/speaks and addresses others/);
+    expect(engine.prompts.some((p) => p.includes('seg_0002 (SPEAKER_007)'))).toBe(true);
+  });
+
   it('the review outcome flags a line that brings one back', () => {
     const out = applyReviewOutcome(
       [line('seg_0001', '你好', 'Chào ngươi.')],

@@ -37,6 +37,7 @@ import {
   segmentsReplySchema,
   type ChatOptions,
 } from './llmTranslationProvider.js';
+import type { SpeakerAddress } from './speakerAddress.js';
 import { buildContextHeader } from './translationContext.js';
 import { checkDubLine, describeFlags, looksUntranslated, qualityScore, type QualityFlag } from './lineQuality.js';
 import { countSpeechUnits } from './speechFit.js';
@@ -184,6 +185,11 @@ export interface RewriteItem {
   /** For a second repair: versions already tried that still failed (never offer them again). */
   tried?: string[];
   /**
+   * For a repair of a word the story rules out: the speaker's character and
+   * the pronoun guide's sentences on them (speakerAddress.ts).
+   */
+  speaker?: SpeakerAddress;
+  /**
    * Fewest units an accepted shortening may have — the cut floor of the
    * ORIGINAL line, so a second pass cannot compound two cuts past
    * {@link MAX_CUT_SHARE} (11 syllables → 7 → 4 happened before this).
@@ -225,7 +231,7 @@ export function buildRewritePrompt(args: RewritePromptArgs): string {
   const unitLabel = (unit: BudgetUnit | undefined): string => budgetUnitLabel(unit ?? 'words', targetLanguage);
   const list = args.items
     .map((item) => {
-      const who = item.speakerId ? ` (${item.speakerId})` : '';
+      const who = item.speakerId ? ` (${item.speakerId}${item.speaker ? ` = ${item.speaker.name}` : ''})` : '';
       const length =
         item.max !== undefined
           ? item.target !== undefined && item.target < item.max
@@ -239,6 +245,9 @@ export function buildRewritePrompt(args: RewritePromptArgs): string {
         `  current: ${oneLine(item.currentText)}`,
         ...(item.problem ? [`  problem: ${item.problem}`] : []),
         ...(item.atFault?.length ? [`  words at fault: ${item.atFault.map((w) => `"${oneLine(w)}"`).join(', ')}`] : []),
+        ...(item.speaker?.notes.length
+          ? [`  how ${item.speaker.name} speaks and addresses others (pronoun guide, follow it): ${item.speaker.notes.map(oneLine).join(' ')}`]
+          : []),
         ...(item.names?.length ? [`  names in this line: ${item.names.map((n) => `${oneLine(n.source)} = ${oneLine(n.target)}`).join('; ')}`] : []),
         ...(item.tried ?? []).map((t) => `  already tried, still wrong (do not repeat): ${oneLine(t)}`),
         ...(item.next ?? []).map((n) => `  context after (do not copy): ${oneLine(n.sourceText)} => ${oneLine(n.text)}`),

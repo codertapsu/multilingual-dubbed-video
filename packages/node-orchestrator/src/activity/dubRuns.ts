@@ -15,7 +15,7 @@
  * who had started it: the 48 parts of the production were queued by an agent
  * (claude-dubber report, 2026-11-23, R3).
  */
-import { pipelineStepLabel, type ActivityInitiator, type PipelineStepId, type Project } from '@videodubber/shared';
+import { pipelineStepLabel, type ActivityInitiator, type PipelineStepId, type Project, type QueueReason } from '@videodubber/shared';
 
 import type { PipelineEvent } from '../events.js';
 import { runEtaSeconds } from './eta.js';
@@ -67,6 +67,31 @@ interface Run {
   eta?: number;
   /** Queued again after a restart, its asker not known yet (see {@link DubRunTracker.adoptRestored}). */
   needsInitiator?: boolean;
+  /** The queue's reason it waits, as last said ({@link DubRunTracker.waiting}). */
+  waitReason?: string;
+}
+
+/**
+ * Why a queued dub waits, as its activity says it: the queue's own reason
+ * (scheduler/admit.ts), in the words of the queue view.
+ */
+export function queueWaitText(reason: QueueReason, heldBy?: string): ActivityText {
+  switch (reason) {
+    case 'pressure':
+      return said('Waiting: the computer is short of memory', 'activity.text.wait-memory');
+    case 'gpu-turns':
+      return said('Waiting: two dubs already take turns on the graphics card', 'activity.text.wait-gpu-turns');
+    case 'gpu-hold': {
+      const app = heldBy ?? 'another app';
+      return said(`Waiting: ${app} is using the graphics card`, 'activity.text.wait-gpu-hold', { app });
+    }
+    case 'heavy-busy':
+      return said('Waiting for the computer to be free', 'activity.text.wait-heavy');
+    case 'paused':
+      return said('Waiting: the queue is paused', 'activity.text.wait-paused');
+    case 'no-slot':
+      return said('Waiting its turn', 'activity.text.wait-turn');
+  }
 }
 
 /** A run starting from the mix or the render is a render (Export's "Render again", the studio's Render). */
@@ -108,6 +133,21 @@ export class DubRunTracker {
       ...(how.restored ? { initiator: initiator ?? { kind: 'scheduler' } } : {}),
     });
     this.runs.set(project.id, { handle, percent: null, sawRunning: false, ...(how.restored && !initiator ? { needsInitiator: true } : {}) });
+  }
+
+  /**
+   * Why a queued run still waits, at each look of the queue: the entry said
+   * only "Waiting in the queue", and a render that waited 24 minutes for
+   * memory could not say why afterwards (claude-dubber, 2026-12-01). Written
+   * when the reason changes, not at every look.
+   */
+  waiting(projectId: string, held: { reason: QueueReason; heldBy?: string }): void {
+    const run = this.runs.get(projectId);
+    if (!run || run.sawRunning) return;
+    const key = `${held.reason}:${held.heldBy ?? ''}`;
+    if (run.waitReason === key) return;
+    run.waitReason = key;
+    this.registry.patch(run.handle.id, { state: 'waiting', message: queueWaitText(held.reason, held.heldBy) });
   }
 
   /** Taken out of the queue before it started (paused while waiting). */

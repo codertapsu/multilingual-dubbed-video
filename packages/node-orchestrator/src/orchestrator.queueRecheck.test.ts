@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranslationInput, TranslationProvider } from '@videodubber/shared';
 
+import { activity } from './activity/registry.js';
 import { loadConfig } from './config.js';
 import { EventBusRegistry } from './events.js';
 import { LocalJobOrchestrator } from './orchestrator.js';
@@ -75,6 +76,8 @@ async function heldForMemory(orchestrator: LocalJobOrchestrator, memory: { short
   memory.short = true;
   expect(await orchestrator.runPipeline(second)).toMatchObject({ queued: true });
   expect((await orchestrator.queueState()).entries).toEqual([expect.objectContaining({ projectId: second, reason: 'pressure' })]);
+  // Its activity says so too, not only "Waiting in the queue".
+  expect(activity.list({ projectId: second })[0]).toMatchObject({ state: 'waiting', message: 'Waiting: the computer is short of memory' });
   // Memory frees up: nothing happens by itself on 0.25.1.
   memory.short = false;
   return { first, second };

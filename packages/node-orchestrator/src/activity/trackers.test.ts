@@ -191,6 +191,32 @@ describe('dub runs as activity', () => {
     expect(reg.list({ projectId: 'x' })[0]?.state).toBe('cancelled');
   });
 
+  it('says why a queued dub waits, once per reason, and nothing more once it runs', () => {
+    // A re-render waited 24 minutes for memory under "Waiting in the queue",
+    // and afterwards nothing said why (claude-dubber, 2026-12-01).
+    const reg = new ActivityRegistry();
+    const runs = new DubRunTracker(reg);
+    runs.scheduled({ id: 'p1', name: 'Part 1' }, { queued: true, fromStep: 'audio-mix' });
+    const id = reg.list({ projectId: 'p1' })[0]!.id;
+    const patch = vi.spyOn(reg, 'patch');
+    runs.waiting('p1', { reason: 'pressure' });
+    expect(reg.get(id)).toMatchObject({
+      state: 'waiting',
+      message: 'Waiting: the computer is short of memory',
+      messagePhrase: { key: 'activity.text.wait-memory' },
+    });
+    runs.waiting('p1', { reason: 'pressure' });
+    expect(patch).toHaveBeenCalledTimes(1);
+    runs.waiting('p1', { reason: 'gpu-hold', heldBy: 'Voice Mask' });
+    expect(reg.get(id)).toMatchObject({
+      message: 'Waiting: Voice Mask is using the graphics card',
+      messagePhrase: { key: 'activity.text.wait-gpu-hold', params: { app: 'Voice Mask' } },
+    });
+    runs.onEvent('p1', state({ status: 'running', currentStep: 'audio-mix', progressPercent: 78 }));
+    runs.waiting('p1', { reason: 'pressure' });
+    expect(reg.get(id)).toMatchObject({ state: 'running', message: 'Mix Audio' });
+  });
+
   it('gives a queue read back at start-up the asker of the project’s last run', () => {
     const reg = new ActivityRegistry();
     const runs = new DubRunTracker(reg);

@@ -179,6 +179,8 @@ describe('VideoDubber MCP server', () => {
         'dismiss_warnings',
         // Everything paused in one step, and on again (0.23.1).
         'pause_all_dubbing', 'resume_all_dubbing',
+        // The subtitles a transcript lacks, added (0.28.0).
+        'rescan_subtitles',
       ].sort(),
     );
     for (const t of tools) {

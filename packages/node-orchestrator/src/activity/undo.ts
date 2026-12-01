@@ -62,7 +62,12 @@ export type UndoPlan =
    * clips of those lines (a song line has none), which a patch cannot.
    */
   | { kind: 'patches'; patches: SegmentPatch[]; songs?: { song: boolean; lineIds: string[] }[] }
-  | { kind: 'range'; fromMs: number; toMs: number; lines: RangeLine[] }
+  /**
+   * `segments`: the lines as they were, every field (song marks, locks,
+   * voices), written back as they are; `lines` the same as a replacement
+   * makes them, for a writer that has nothing else.
+   */
+  | { kind: 'range'; fromMs: number; toMs: number; lines: RangeLine[]; segments: TranscriptSegment[] }
   /** The lines already read as before the change: nothing to write. */
   | { kind: 'nothing' }
   | { kind: 'refused'; reason: string; changes: UndoChange[] };
@@ -199,6 +204,7 @@ function planRange(
       speakerLowConfidence: l.speakerLowConfidence === true,
       ...(l.loopSuspect ? { loopSuspect: true } : {}),
     })),
+    segments: [...entry.before].sort(byStart).map((l) => ({ ...l })),
   };
 }
 
@@ -307,6 +313,19 @@ export interface UndoDeps {
     patches: SegmentPatch[],
     opts: { summary: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf: string; precondition: (base: readonly TranscriptSegment[]) => void },
   ): Promise<unknown>;
+  /**
+   * Put a range's lines back exactly as given, every field
+   * (Orchestrator.restoreSourceRange). Without it a range goes back through
+   * replaceSourceLines, which makes the lines anew from their time, text and
+   * speaker: their song marks, locks and voices were lost.
+   */
+  restoreSourceRange?(
+    projectId: string,
+    fromMs: number,
+    toMs: number,
+    segments: TranscriptSegment[],
+    opts: { summary: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf: string; precondition: (current: readonly TranscriptSegment[]) => void },
+  ): Promise<unknown>;
   /** Mark or unmark lines as the original song (Orchestrator.markSongs), recorded as this undo. */
   markSongs?(projectId: string, request: { lineIds: string[]; song: boolean }, opts: { summary: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf: string }): Promise<unknown>;
 }
@@ -362,7 +381,10 @@ export async function undoEdit(deps: UndoDeps, projectId: string, entryId: strin
     undoOf: entry.id,
     precondition,
   };
-  if (plan.kind === 'range') await deps.replaceSourceLines(projectId, plan.fromMs, plan.toMs, plan.lines, opts);
+  if (plan.kind === 'range') {
+    if (deps.restoreSourceRange) await deps.restoreSourceRange(projectId, plan.fromMs, plan.toMs, plan.segments, opts);
+    else await deps.replaceSourceLines(projectId, plan.fromMs, plan.toMs, plan.lines, opts);
+  }
   else if (plan.kind === 'patches') {
     if (plan.patches.length > 0) await deps.patchSegments(projectId, plan.patches, opts);
     if (plan.songs?.length) {

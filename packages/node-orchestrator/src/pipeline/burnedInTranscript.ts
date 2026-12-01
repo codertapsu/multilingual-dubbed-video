@@ -55,7 +55,7 @@ export function rereadTimesOf(e: SubtitleSpan): number[] {
 }
 
 /** Text as compared: width, spaces and punctuation aside ("快 快跑！" is "快快跑!"). */
-const comparable = (text: string): string => text.normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu, '');
+export const comparable = (text: string): string => text.normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu, '');
 
 /** A subtitle's read as the lines take it. */
 type Read = { text: string; confidence: number; texts?: readonly string[] };
@@ -120,7 +120,7 @@ export interface BurnedInLines {
 }
 
 /** Chinese, Japanese and Korean writing. */
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+export const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /**
  * Whether the subtitles are in Chinese, Japanese or Korean: the project's

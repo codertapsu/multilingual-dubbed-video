@@ -163,9 +163,10 @@ so a long mix can never lengthen the video.
 `runAsScheduler`), and every long job reports through `activity` (`activity/registry.ts`,
 kinds `speakers.detect`, `lines.retranscribe`, `series.*`, `project.join`, `picture.detect`…),
 persisted and shown in the app. Every server-side write of a project's lines goes through
-`replaceSourceLines` / `saveTranslatedSegments` / `patchSegments` (which record the edit
-history) or calls `recordEdit` itself; a structural edit renumbers ids, so its entry is a
-`range` and undo replaces the range. The window may hold no more permanent `EventSource`s than it
+`replaceSourceLines` / `restoreSourceRange` / `saveTranslatedSegments` / `patchSegments` (which
+record the edit history) or calls `recordEdit` itself; a structural edit renumbers ids, so its
+entry is a `range` and undo puts the range's lines back exactly (`restoreSourceRange`, every
+field: an undo through `replaceSourceLines` lost their song marks, locks and voices). The window may hold no more permanent `EventSource`s than it
 has (engines, models, downloads, plus a project's own): a webview keeps six connections per host,
 and a fourth app-long stream hung every other request on "Loading". New lists poll.
 
@@ -207,7 +208,10 @@ times a second (media-worker `subtitlePresence.ts`, no OCR), keeps when a subtit
 map alone and dropped ~780 real lines of 《反相之地》. A new subtitle is a new set of columns, or new
 strokes in the same columns (`SAME_STROKES`): told apart by columns alone, about one subtitle in ten
 of two series hid inside the one before it, read as that one or as nothing (finding #16b). A report
-of older rules (`PRESENCE_RULES`) is read again at the next STT. `useBurnedInSubtitles` makes the subtitles the
+of older rules (`PRESENCE_RULES`) is read again at the next STT. A transcript made before is
+completed without being made again: `rescan_subtitles` (`pipeline/subtitleMerge.ts`) scans again,
+reads only what no line holds and the parts of a split subtitle, and adds lines, never changing
+a locked line, a song or a line it cannot place. `useBurnedInSubtitles` makes the subtitles the
 transcript instead: one frame per subtitle (`readBandFrames`) read by the `ocr-rapid` pack
 (`vd_ocr`, the PP-OCRv4 recogniser on each text line's box only), falling back to STT with a
 `burned-in-fallback` warning, never silently. A subtitle whose read makes no line (`usableRead`,

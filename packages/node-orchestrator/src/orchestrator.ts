@@ -9,6 +9,7 @@
  * AbortController) and composes the {@link PipelineRunner} from injected deps.
  */
 import type { WarningInbox } from './diagnostics/warningInbox.js';
+import { createHash } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -44,6 +45,7 @@ import {
   type RunScheduleResult,
   type SegmentPatch,
   type SeriesInfo,
+  type SeriesPlan,
   type SubtitleStyle,
   type SystemProfile,
   type TimelineDocument,
@@ -58,7 +60,7 @@ import {
 import { alignSegments, type AlignSettings } from './alignment/align.js';
 import { formatClock, recordEdit } from './activity/history.js';
 import { copySpeakerLabels, redetectSpeakers, redetectSpeakersInRange, remapSpeakerVoices } from './pipeline/diarization.js';
-import { activity, said } from './activity/registry.js';
+import { activity, said, type ActivityText } from './activity/registry.js';
 import { changesOnlyMixAndRender, SUBTITLE_FILE_KEYS } from './series/partWork.js';
 import {
   RETRANSCRIBE_JOBS_KEPT,
@@ -82,6 +84,9 @@ import {
   type RetranscribeWindowResult,
   type TimeRange,
 } from './pipeline/retranscribe.js';
+import { planSubtitleMerge, type MergeChange, type MergeRead, type MergeSkipReason } from './pipeline/subtitleMerge.js';
+import { rescanAndRead, type RescanCache, type RescanStage } from './pipeline/subtitleRescan.js';
+import { PRESENCE_RULES, readPresenceReport, type SubtitlePresenceReport } from './pipeline/subtitleCoverage.js';
 import {
   detectionRange,
   readSpeakerJob,
@@ -283,9 +288,62 @@ export interface SpeakerJob extends SpeakerJobState {
   abort: AbortController;
 }
 
-/** Work on a project's lines outside a run (a re-transcription), which a dub must not start under. */
+/** What a rescan of the burned-in subtitles found and did (rescanSubtitles). */
+export interface SubtitleRescanResult {
+  /** The lines were changed (`apply`); otherwise this is the plan. */
+  applied: boolean;
+  added: number;
+  split: number;
+  /** Subtitles left alone, by reason. */
+  skipped: Partial<Record<MergeSkipReason, number>>;
+  /** Per series part (when the project is a series' parent). */
+  perPart: { part: number; added: number; split: number }[];
+  /** Subtitles on screen in the scan the transcript was read from, and in today's. */
+  subtitles: { before: number; now: number };
+  /** Subtitles read for this call (the others' reads were kept from an earlier call). */
+  readNow: number;
+  /** The whole plan as JSON: every change with its id, part, time, text, speaker and neighbours, and every skip. */
+  reportPath: string;
+  /** The first changes, for a quick look. */
+  first: MergeChange[];
+}
+
+/** A rescan job as GET /projects/:id/lines/rescan-subtitles/:jobId shows it. */
+export interface SubtitleRescanJobView {
+  id: string;
+  projectId: string;
+  state: 'running' | 'done' | 'failed';
+  apply: boolean;
+  startedAt: string;
+  finishedAt?: string;
+  /** What it is doing now. */
+  stage?: RescanStage;
+  percent?: number;
+  result?: SubtitleRescanResult;
+  error?: string;
+}
+
+/** What the lines are, for "unchanged since planned": each line's place, text, speaker and marks. */
+function linesFingerprint(lines: readonly TranscriptSegment[]): string {
+  const h = createHash('sha1');
+  for (const l of lines) h.update(`${l.id}|${l.startMs}|${l.endMs}|${l.speakerId ?? ''}|${l.song ? 1 : 0}|${l.locked ? 1 : 0}|${l.sourceText}\n`);
+  return h.digest('hex');
+}
+
+/** What a rescan of the subtitles is doing, in the activity list. */
+function rescanStageText(stage: RescanStage, percent: number, counts?: { done: number; total: number }): ActivityText {
+  if (stage === 'scan') return said(`Scanning the picture for subtitles ${percent}%`, 'activity.text.subtitles-scan', { percent });
+  if (stage === 'cut') return said(`Cutting the subtitles from the picture ${percent}%`, 'activity.text.subtitles-cut', { percent });
+  const done = counts?.done ?? 0;
+  const total = counts?.total ?? 0;
+  return stage === 'reread'
+    ? said(`Reading again what read empty ${done}/${total}`, 'activity.text.subtitles-reread', { done, total })
+    : said(`Reading the subtitles ${done}/${total}`, 'activity.text.subtitles-read', { done, total });
+}
+
+/** Work on a project's lines outside a run (a re-transcription, a rescan of its subtitles), which a dub must not start under. */
 interface LineJob {
-  kind: 'retranscribe';
+  kind: 'retranscribe' | 'subtitles';
   abort: AbortController;
   /** Its entry in the activity list. */
   activityId: string;
@@ -452,6 +510,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   private readonly lineJobs = new Map<string, LineJob>();
   /** Re-transcription jobs (ranges over 15 minutes) by id, the last ones kept for their result. */
   private readonly retranscribeJobs = new Map<string, RetranscribeJobView>();
+  /** Subtitle rescans (rescanSubtitles) by id, the last ones kept for their result. */
+  private readonly subtitleJobs = new Map<string, SubtitleRescanJobView>();
   /** Jobs in progress per lane owner outside a run (`editor:<id>`, `preview:<voice>`). */
   private readonly laneRefs = new Map<string, number>();
   /**
@@ -1677,6 +1737,77 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   }
 
   /**
+   * Replace the lines of [fromMs, toMs) with `segments` exactly as given,
+   * every field kept, the transcript renumbered: a structural edit, recorded
+   * like {@link replaceSourceLines}. That one makes its lines anew from their
+   * time, text and speaker, so an undo through it took the song marks, locks
+   * and voices of every line in its range away; and a rescan of the subtitles
+   * ({@link rescanSubtitles}) must keep the 13,700 speakers and every mark of
+   * the lines it does not touch. The range grows to the lines given.
+   * `rewritten`: where lines really changed (the stretch warnings there are
+   * settled; default: the range).
+   */
+  async restoreSourceRange(
+    projectId: string,
+    fromMs: number,
+    toMs: number,
+    segments: readonly TranscriptSegment[],
+    opts: {
+      summary: string;
+      summaryKey?: string;
+      summaryParams?: Record<string, string | number>;
+      undoOf?: string;
+      precondition?: (current: readonly TranscriptSegment[]) => void;
+      rewritten?: readonly { fromMs: number; toMs: number }[];
+    },
+  ): Promise<{ replaced: number; lines: number }> {
+    this.assertNotRunning(projectId, 'replace lines');
+    if (this.speakerJobs.get(projectId)?.state === 'running') {
+      throw new AppErrorException('RUN_IN_PROGRESS', 'Speakers are being detected in this project: change its lines when that is done.');
+    }
+    await this.deps.store.getProject(projectId);
+    const paths = this.deps.store.paths(projectId);
+    if (await fileExistsNonEmpty(paths.translatedJson)) {
+      throw new AppErrorException('INVALID_EDIT', 'This project is already translated: its lines can no longer be restructured.', {
+        remediation: 'In a series, change the series (parent) transcript, then rebuild the parts not translated yet (rebuild_parts).',
+      });
+    }
+    const fresh = [...segments].sort((a, b) => a.startMs - b.startMs);
+    for (let i = 1; i < fresh.length; i++) {
+      if (fresh[i]!.startMs < fresh[i - 1]!.endMs) {
+        throw new AppErrorException('INVALID_EDIT', `Lines ${i} and ${i + 1} overlap; each line must end before the next starts.`);
+      }
+    }
+    const from = Math.min(fromMs, ...fresh.map((s) => s.startMs));
+    const to = Math.max(toMs, ...fresh.map((s) => s.endMs));
+    if (!(to > from)) throw new AppErrorException('INVALID_EDIT', 'The range must end after it starts.');
+    return this.artifactLock.run(projectId, async () => {
+      const current = (await this.tryReadSegments(paths.sourceJson)) ?? [];
+      opts.precondition?.(current);
+      const inside = (s: TranscriptSegment): boolean => s.startMs < to && s.endMs > from;
+      const before = current.filter((s) => !inside(s) && s.endMs <= from);
+      const after = current.filter((s) => !inside(s) && s.startMs >= to);
+      const replaced = current.length - before.length - after.length;
+      const all = [...before, ...fresh.map((s) => ({ ...s })), ...after].map((s, i) => ({ ...s, index: i, id: `seg_${String(i + 1).padStart(4, '0')}` }));
+      await writeJsonAtomic(paths.sourceJson, { segments: all });
+      await writeTextAtomic(paths.sourceSrt, segmentsToSrt(displayCuesFor(all, { songSubtitles: await songSubtitlesOn(paths.projectJson) })));
+      const first = before.length;
+      await recordEdit({
+        projectId,
+        target: 'source',
+        range: { fromMs: from, toMs: to },
+        summary: opts.summary,
+        ...(opts.summaryKey ? { summaryKey: opts.summaryKey, ...(opts.summaryParams ? { summaryParams: opts.summaryParams } : {}) } : {}),
+        before: current.filter(inside),
+        after: all.slice(first, first + fresh.length),
+        ...(opts.undoOf ? { undoOf: opts.undoOf } : {}),
+      });
+      await this.refreshWarnings(projectId, { rewritten: opts.rewritten ?? { fromMs: from, toMs: to } });
+      return { replaced, lines: fresh.length };
+    });
+  }
+
+  /**
    * Transcribe [fromMs, toMs) of the project's audio again, by default
    * without the previous text (what repairs a loop), with the project's own
    * speech-to-text engine and model, through the STT step's loop pass
@@ -1902,6 +2033,218 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   retranscribeJob(projectId: string, jobId: string): RetranscribeJobView | undefined {
     const job = this.retranscribeJobs.get(jobId);
     return job && job.projectId === projectId ? { ...job, results: [...job.results] } : undefined;
+  }
+
+  /**
+   * Scan the burned-in subtitles again by today's rules and add the lines
+   * the transcript lacks, keeping every line and its edits
+   * (pipeline/subtitleMerge.ts; MCP `rescan_subtitles`). 0.28.0 tells two
+   * subtitles in the same columns apart, and about one in ten of two series
+   * had hidden inside the one before it (finding #16b); transcribing them
+   * again would lose what was done to their transcripts since. Always a job,
+   * followed with {@link subtitleRescanJob} and the activity list
+   * (`lines.subtitles`). Without `apply` it plans only, keeping its scan and
+   * reads (audio/subtitle_rescan.json) for the apply. The plan is written as
+   * JSON either way (the result's `reportPath`).
+   */
+  async rescanSubtitles(projectId: string, opts: { apply?: boolean } = {}): Promise<{ job: SubtitleRescanJobView }> {
+    this.assertNotRunning(projectId, 'scan its subtitles again');
+    if (this.lineJobs.has(projectId)) {
+      throw new AppErrorException('RUN_IN_PROGRESS', "This project's lines are being worked on already (a re-transcription or a rescan): wait for it to finish.");
+    }
+    if (this.speakerJobs.get(projectId)?.state === 'running') {
+      throw new AppErrorException('RUN_IN_PROGRESS', 'Speakers are being detected in this project: scan its subtitles again when that is done.');
+    }
+    if (this.queued.has(projectId)) {
+      throw new AppErrorException('RUN_IN_PROGRESS', 'This project is waiting in the dubbing queue: take it out of the queue first.');
+    }
+    const project = await this.deps.store.getProject(projectId);
+    const paths = this.deps.store.paths(projectId);
+    const media = this.deps.media;
+    const ocr = this.deps.ocr;
+    const scan = media.scanSubtitlePresence?.bind(media);
+    const cut = media.readBandFrames?.bind(media);
+    if (!scan || !cut || !ocr) throw new AppErrorException('INVALID_EDIT', 'This app cannot read subtitles from the picture.');
+    const report = await readPresenceReport(paths.subtitlePresenceJson);
+    if (!report) {
+      throw new AppErrorException('INVALID_EDIT', "This project's subtitles were never read from the picture.", {
+        remediation:
+          "rescan_subtitles works on a transcript read from the video's burned-in subtitles (settings.useBurnedInSubtitles) or checked against them (subtitleCoverageCheck).",
+      });
+    }
+    if (!(await this.tryReadSegments(paths.sourceJson))?.length) {
+      throw new AppErrorException('INVALID_EDIT', 'This project has no transcript yet: start_dubbing transcribes it first.');
+    }
+    const apply = opts.apply === true;
+    if (apply && (await fileExistsNonEmpty(paths.translatedJson))) {
+      throw new AppErrorException('INVALID_EDIT', 'This project is already translated: its lines can no longer be restructured.', {
+        remediation: 'In a series, rescan the series (parent) transcript, then rebuild the parts (rebuild_parts).',
+      });
+    }
+    const cacheFile = path.join(paths.audioDir, 'subtitle_rescan.json');
+    const reportFile = path.join(paths.audioDir, 'subtitle_merge_report.json');
+    const framesPath = path.join(paths.audioDir, 'subtitle_frames_rescan.u8');
+    const handle = activity.start({
+      kind: 'lines.subtitles',
+      title: said(`Reading the subtitles of “${project.name}” again`, 'activity.text.subtitles-rescan', { name: project.name }),
+      projectId,
+    });
+    const lineJob: LineJob = { kind: 'subtitles', abort: new AbortController(), activityId: handle.id };
+    this.lineJobs.set(projectId, lineJob);
+    const view: SubtitleRescanJobView = { id: handle.id, projectId, state: 'running', apply, startedAt: new Date().toISOString() };
+    this.keepSubtitleJob(view);
+    const signal = lineJob.abort.signal;
+    const sourceLanguage = project.settings.sourceLanguage;
+
+    const work = this.withEditorLane(projectId, async (): Promise<SubtitleRescanResult> => {
+      const kept = await fsp.readFile(cacheFile, 'utf8').then(
+        (raw) => JSON.parse(raw) as RescanCache,
+        () => undefined,
+      );
+      const lines = (await this.tryReadSegments(paths.sourceJson)) ?? [];
+      const scanned = await rescanAndRead({
+        report,
+        ...(kept ? { cache: kept } : {}),
+        lines,
+        inputVideoPath: project.inputVideoPath,
+        framesPath,
+        ...(sourceLanguage ? { sourceLanguage } : {}),
+        deps: {
+          scan: (input, onProgress, s) => scan(project.inputVideoPath, input, onProgress, s),
+          cut: (input, onProgress, s) => cut(project.inputVideoPath, input, onProgress, s),
+          read: (frames, onProgress, s) => ocr.read(frames, { onProgress }, s),
+        },
+        signal,
+        progress: (stage, fraction, counts) => {
+          view.stage = stage;
+          view.percent = Math.round(fraction * 100);
+          handle.progress(view.percent, rescanStageText(stage, view.percent, counts));
+        },
+        save: (c) => writeJsonAtomic(cacheFile, c),
+      }).finally(() => fsp.rm(framesPath, { force: true }).catch(() => undefined));
+      const reads = new Map<number, MergeRead>();
+      for (const [k, r] of Object.entries(scanned.reads)) if (r) reads.set(Number(k), r);
+      const parts = await this.seriesPartsOf(project, report.window.startMs);
+      const planFor = (current: readonly TranscriptSegment[]) =>
+        planSubtitleMerge({
+          lines: current,
+          oldEvents: scanned.oldEvents,
+          newEvents: scanned.newEvents,
+          reads,
+          ...(sourceLanguage ? { sourceLanguage } : {}),
+          ...(parts ? { parts } : {}),
+        });
+      const plan = planFor(lines);
+      const added = plan.changes.filter((c) => c.kind === 'added').length;
+      const split = plan.changes.length - added;
+      let applied = false;
+      if (apply && plan.range) {
+        const range = plan.range;
+        const asPlanned = linesFingerprint(lines);
+        await this.restoreSourceRange(
+          projectId,
+          range.fromMs,
+          range.toMs,
+          plan.lines.filter((l) => l.startMs < range.toMs && l.endMs > range.fromMs),
+          {
+            summary: `Added ${added} line(s) from the subtitles in the picture and split ${split}`,
+            summaryKey: 'history.summary.subtitles-merged',
+            summaryParams: { added, split },
+            precondition: (current) => {
+              if (linesFingerprint(current) !== asPlanned) {
+                throw new AppErrorException('INVALID_EDIT', 'The lines changed while the subtitles were read: run rescan_subtitles again.');
+              }
+            },
+            rewritten: [
+              ...plan.changes.map((c) => ({ fromMs: c.startMs, toMs: c.endMs })),
+              ...plan.changes.flatMap((c) => (c.splitFrom ? [{ fromMs: c.splitFrom.startMs, toMs: c.splitFrom.endMs }] : [])),
+            ],
+          },
+        );
+        applied = true;
+      }
+      if (apply) {
+        // Today's scan is the project's now: what the lines miss is counted by it.
+        await writeJsonAtomic(paths.subtitlePresenceJson, {
+          ...report,
+          at: new Date().toISOString(),
+          frames: scanned.frames,
+          framesWithText: scanned.framesWithText,
+          events: scanned.newEvents,
+          rules: PRESENCE_RULES,
+        } satisfies SubtitlePresenceReport);
+        await fsp.rm(cacheFile, { force: true }).catch(() => undefined);
+        await this.refreshWarnings(projectId);
+      }
+      const skipped: Partial<Record<MergeSkipReason, number>> = {};
+      for (const s of plan.skipped) skipped[s.reason] = (skipped[s.reason] ?? 0) + 1;
+      const byPart = new Map<number, { part: number; added: number; split: number }>();
+      for (const c of plan.changes) {
+        if (c.part === undefined) continue;
+        const row = byPart.get(c.part) ?? { part: c.part, added: 0, split: 0 };
+        if (c.kind === 'added') row.added += 1;
+        else row.split += 1;
+        byPart.set(c.part, row);
+      }
+      const result: SubtitleRescanResult = {
+        applied,
+        added,
+        split,
+        skipped,
+        perPart: [...byPart.values()].sort((a, b) => a.part - b.part),
+        subtitles: { before: scanned.oldEvents.length, now: scanned.newEvents.length },
+        readNow: scanned.readNow,
+        reportPath: reportFile,
+        first: plan.changes.slice(0, 20),
+      };
+      const { first: _first, ...summary } = result;
+      await writeJsonAtomic(reportFile, { at: new Date().toISOString(), projectId, ...summary, changes: plan.changes, skipped: plan.skipped });
+      return result;
+    });
+    void work.then(
+      (result) => {
+        Object.assign(view, { state: 'done', finishedAt: new Date().toISOString(), result });
+        delete view.stage;
+        handle.done(
+          result.applied
+            ? said(`${result.added} line(s) added, ${result.split} split`, 'activity.text.subtitles-merged', { added: result.added, split: result.split })
+            : said(`${result.added} line(s) to add, ${result.split} to split (not applied)`, 'activity.text.subtitles-planned', {
+                added: result.added,
+                split: result.split,
+              }),
+        );
+      },
+      (err: unknown) => {
+        Object.assign(view, { state: 'failed', finishedAt: new Date().toISOString(), error: toAppError(err).message });
+        handle.fail(err);
+      },
+    ).finally(() => {
+      if (this.lineJobs.get(projectId) === lineJob) this.lineJobs.delete(projectId);
+    });
+    return { job: { ...view } };
+  }
+
+  /** A rescan of this project's subtitles, as it is now. */
+  subtitleRescanJob(projectId: string, jobId: string): SubtitleRescanJobView | undefined {
+    const job = this.subtitleJobs.get(jobId);
+    return job && job.projectId === projectId ? { ...job } : undefined;
+  }
+
+  private keepSubtitleJob(view: SubtitleRescanJobView): void {
+    this.subtitleJobs.set(view.id, view);
+    const ended = [...this.subtitleJobs.values()].filter((j) => j.state !== 'running');
+    for (const j of ended.slice(0, Math.max(0, this.subtitleJobs.size - RETRANSCRIBE_JOBS_KEPT))) this.subtitleJobs.delete(j.id);
+  }
+
+  /** A series parent's parts in its transcript's time (its window starts at `shift` of the input). */
+  private async seriesPartsOf(project: Project, shift: number): Promise<{ index: number; startMs: number; endMs: number }[] | undefined> {
+    if (project.series?.role !== 'parent') return undefined;
+    try {
+      const plan = JSON.parse(await fsp.readFile(path.join(project.workspaceDir, 'series', 'plan.json'), 'utf8')) as SeriesPlan;
+      return plan.parts.map((p) => ({ index: p.index, startMs: p.startMs - shift, endMs: p.endMs - shift }));
+    } catch {
+      return undefined;
+    }
   }
 
   /** The activity entries of the jobs this process runs on projects' lines and speakers (anything else of those kinds died with an earlier one). */

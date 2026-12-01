@@ -82,7 +82,7 @@ describe('planUndo (pure)', () => {
   });
 
   it('gives a range its old lines back, the range widened to a line that crossed its edge', () => {
-    const removed = [line('seg_0002', 1500, 3200, 'loop', { speakerId: 'SPEAKER_04' }), line('seg_0003', 3300, 4000, 'loop')];
+    const removed = [line('seg_0002', 1500, 3200, 'loop', { speakerId: 'SPEAKER_04' }), line('seg_0003', 3300, 4000, 'loop', { song: true, voiceId: 'vi-an' })];
     const made = [line('seg_0002', 2000, 3900, 'fixed')];
     const now = [line('seg_0001', 0, 1000, 'a'), made[0]!, line('seg_0003', 5000, 6000, 'b')];
     const plan = planUndo(entry({ target: 'source', range: { fromMs: 2000, toMs: 4000 }, before: removed, after: made }), now, false);
@@ -94,6 +94,8 @@ describe('planUndo (pure)', () => {
         { startMs: 1500, endMs: 3200, text: 'loop', speakerId: 'SPEAKER_04', speakerLowConfidence: false },
         { startMs: 3300, endMs: 4000, text: 'loop', speakerLowConfidence: false },
       ],
+      // Exactly as they were, the song mark and the voice too (restoreSourceRange writes these).
+      segments: removed,
     });
   });
 

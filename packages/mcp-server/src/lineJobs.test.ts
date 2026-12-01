@@ -161,6 +161,61 @@ describe('the tools for lines and speakers', () => {
     expect(none.text).toContain('Give fromMs and toMs');
   });
 
+  it('rescans the subtitles: follows the job, then says what it plans per part, with the first lines and their neighbours', async () => {
+    let reads = 0;
+    let posted: unknown;
+    const result = {
+      applied: false,
+      added: 1,
+      split: 1,
+      skipped: { unreadable: 3, song: 1 },
+      perPart: [{ part: 3, added: 1, split: 1 }],
+      subtitles: { before: 14_868, now: 16_190 },
+      readNow: 1_480,
+      reportPath: 'D:\\p\\audio\\subtitle_merge_report.json',
+      first: [
+        {
+          kind: 'split',
+          id: 'seg_1013',
+          startMs: 1_768_600,
+          endMs: 1_770_200,
+          text: '圣僧点化',
+          speakerId: 'SPEAKER_116',
+          speakerFrom: 'split-line',
+          splitFrom: { id: 'seg_1012', newId: 'seg_1012', startMs: 1_767_200, endMs: 1_768_400, text: '老僧多谢' },
+          before: { id: 'seg_1012', text: '老僧多谢', speakerId: 'SPEAKER_116' },
+          after: { id: 'seg_1014', text: '去吧', speakerId: 'SPEAKER_100' },
+          part: 3,
+        },
+      ],
+    };
+    fake.routes.set('POST /projects/proj_1/lines/rescan-subtitles', (_req, body) => {
+      posted = body;
+      return { job: { id: 'act_9', projectId: 'proj_1', state: 'running', apply: false, stage: 'scan', percent: 0 } };
+    });
+    fake.routes.set('GET /projects/proj_1/lines/rescan-subtitles/act_9', () => {
+      reads += 1;
+      return reads < 2
+        ? { id: 'act_9', projectId: 'proj_1', state: 'running', apply: false, stage: 'read', percent: 40 }
+        : { id: 'act_9', projectId: 'proj_1', state: 'done', apply: false, result };
+    });
+    const r = await call('rescan_subtitles', { projectId: 'proj_1', waitSeconds: 5 });
+    expect(r.isError).toBe(false);
+    expect(posted).toEqual({ apply: false });
+    expect(r.text).toContain('Plan only, nothing changed yet: 1 line(s) to add where no line held a subtitle, 1 line(s) to split');
+    expect(r.text).toContain('Per part: part 3 +1 (1 split).');
+    expect(r.text).toContain('1 on a song line');
+    expect(r.text).toContain('D:\\p\\audio\\subtitle_merge_report.json');
+    expect(r.text).toContain(
+      '[part 3] 29:28.60–29:30.20 seg_1013 split, split from seg_1012, which keeps "老僧多谢" SPEAKER_116 (the split line): "圣僧点化" | before: SPEAKER_116 "老僧多谢" | after: SPEAKER_100 "去吧"',
+    );
+    expect(r.text).toContain('rescan_subtitles projectId=proj_1 apply=true');
+
+    const early = await call('rescan_subtitles', { projectId: 'proj_1', waitSeconds: 0 });
+    expect(early.text).toContain('is still running: scanning the picture 0%');
+    expect(early.text).toContain('jobId=act_9');
+  });
+
   it('detects the speakers of a range and answers with the result when it is quick', async () => {
     let started = false;
     fake.routes.set('POST /projects/proj_1/speakers/detect', () => {

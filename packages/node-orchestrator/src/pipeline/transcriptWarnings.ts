@@ -15,6 +15,7 @@ import type { PipelineState, ProjectWarning, ProjectWarningCode, TranscriptSegme
 import { formatClock } from '../activity/history.js';
 import type { ProjectStore } from '../workspace/projectStore.js';
 import { flaggedLinesWarning } from './beforeVoicing.js';
+import { coverageEventsFor } from './burnedInTranscript.js';
 import type { RepairedRange } from './loopRepair.js';
 import { coverageWarnings, readPresenceReport, subtitleCoverage, type SubtitleSpan } from './subtitleCoverage.js';
 
@@ -211,12 +212,13 @@ export async function refreshTranscriptWarnings(
 ): Promise<void> {
   try {
     const paths = deps.store.paths(projectId);
-    const [project, translated, source, report, presence] = await Promise.all([
+    const [project, translated, source, report, presence, ocr] = await Promise.all([
       deps.store.getProject(projectId),
       readJson<{ segments?: Line[] }>(paths.translatedJson),
       readJson<{ segments?: Line[] }>(paths.sourceJson),
       readJson<{ ranges?: RepairedRange[] }>(paths.loopRangesJson),
       readPresenceReport(paths.subtitlePresenceJson),
+      readJson<{ reads?: ({ text: string; confidence: number; texts?: string[] } | null)[] }>(paths.subtitleOcrJson),
     ]);
     const lines = translated?.segments ?? source?.segments;
     if (!Array.isArray(lines)) return;
@@ -224,7 +226,8 @@ export async function refreshTranscriptWarnings(
       lines,
       Array.isArray(report?.ranges) ? report.ranges : [],
       project.settings.diarize === true,
-      presence?.events,
+      // The transcript read from the subtitles: only those a read found text in (#16).
+      presence?.events ? coverageEventsFor(presence.events, ocr?.reads, project.settings) : undefined,
     );
     if (deps.isRunning(projectId)) return;
     const pipeline = await deps.store.getPipeline(projectId);

@@ -207,7 +207,11 @@ times a second (media-worker `subtitlePresence.ts`, no OCR), keeps when a subtit
 map alone and dropped ~780 real lines of 《反相之地》. `useBurnedInSubtitles` makes the subtitles the
 transcript instead: one frame per subtitle (`readBandFrames`) read by the `ocr-rapid` pack
 (`vd_ocr`, the PP-OCRv4 recogniser on each text line's box only), falling back to STT with a
-`burned-in-fallback` warning, never silently. The engine returns each row (`texts`), and a
+`burned-in-fallback` warning, never silently. A subtitle whose read makes no line (`usableRead`,
+the one rule) is read again at its middle and three quarters in (`rereadSubtitles`, once:
+`subtitle_ocr.json` says `reread`). 314 of 1,082 empty reads of five series were sharp at their
+middle, about 1 % of the dialogue lost. Then only the subtitles a read found text in count as
+"subtitles without a line" (`coverageEventsFor`), said at the end of the STT step. The engine returns each row (`texts`), and a
 CJK source keeps only its own script's rows (`sourceText`): a bilingual stretch, Chinese above
 English, made 3,576 lines that said both. Where they leave 30 s or more without a line and the
 speech map hears 12 s of speech in it, STT hears that stretch (`fillSubtitleGaps`: the loop pass,

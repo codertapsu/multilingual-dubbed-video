@@ -354,9 +354,15 @@ projects live on a 2.5" hard disk, and a synchronous call there holds every requ
 - The chunked voice timeline removed its intermediates (one full-length WAV per 32 clips: gigabytes
   on a long video) with one `rmSync` at the end of every such mix. `tts-timeline.ts` is async
   throughout now.
+- The app's own logs (`diagnostics/logFiles.ts`: each engine's output, `orchestrator.jsonl`) were
+  one `appendFileSync` per chunk. The first stall profile (0.27.0) named one of llama-server's
+  output that held the backend 4.9 s, with two downloads and a render writing and 7 % of memory
+  free. A write now only queues. One writer writes every log, one file operation at a time, and
+  the queue a slow disk leaves is capped. `logExit.ts` writes what is left at `exit`, synchronously.
 
 Check many files with `assertInputsReadable` and one with `assertInputReadableAsync` (`exec.ts`).
-`atomic.ts` and `tts-timeline.ts` never touch the disk synchronously (their tests scan the source).
+`atomic.ts`, `tts-timeline.ts`, `logFiles.ts` and `diagnosticsService.ts` never touch the disk
+synchronously (their tests scan the source).
 A stall of a second or more is logged as it ends, with the dubs' steps, the running jobs and the
 requests that overlapped it, the backend's processor time meanwhile (near the stall's length: it
 computed; well under: it waited on a synchronous call or paging) and its garbage collection

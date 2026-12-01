@@ -10,7 +10,7 @@
  * home folder is written as `~`.
  */
 import { execFile } from 'node:child_process';
-import { type Dirent, readdirSync, statSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -135,12 +135,12 @@ export class DiagnosticsService {
   constructor(private readonly deps: DiagnosticsDeps) {}
 
   /** Crash reports on disk: Node's fatal reports, the shell's crash markers, JavaScript crashes. */
-  crashes(): DiagnosticsSummary['crashes'] {
+  async crashes(): Promise<DiagnosticsSummary['crashes']> {
     const out: DiagnosticsSummary['crashes'] = [];
-    const look = (dir: string, prefix: string): void => {
+    const look = async (dir: string, prefix: string): Promise<void> => {
       let names: string[];
       try {
-        names = readdirSync(dir);
+        names = await fsp.readdir(dir);
       } catch {
         return;
       }
@@ -150,7 +150,7 @@ export class DiagnosticsService {
         const file = path.join(dir, name);
         let at: string;
         try {
-          at = statSync(file).mtime.toISOString();
+          at = (await fsp.stat(file)).mtime.toISOString();
         } catch {
           continue;
         }
@@ -158,8 +158,8 @@ export class DiagnosticsService {
         out.push({ file, at, kind });
       }
     };
-    look(path.join(this.deps.logsDir, 'crash'), '');
-    look(this.deps.logsDir, 'crash-');
+    await look(path.join(this.deps.logsDir, 'crash'), '');
+    await look(this.deps.logsDir, 'crash-');
     return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 20);
   }
 
@@ -192,12 +192,12 @@ export class DiagnosticsService {
   }
 
   async summary(): Promise<DiagnosticsSummary> {
-    const records = this.deps.structured.recent(512 * 1024);
+    const records = await this.deps.structured.recent(512 * 1024);
     const running = this.deps.runningEngines();
     const unusable = this.deps.unusableEngines();
     const lastOutput: Record<string, string> = {};
     for (const id of new Set([...running, ...unusable])) {
-      lastOutput[id] = tailFile(engineLogFile(this.deps.logsDir, id), 4096);
+      lastOutput[id] = await tailFile(engineLogFile(this.deps.logsDir, id), 4096);
     }
     const laneOwner = this.deps.laneOwner();
     return {
@@ -212,7 +212,7 @@ export class DiagnosticsService {
         warnings: records.filter((r) => r.level === 'warn').slice(-30),
         errors: records.filter((r) => r.level === 'error').slice(-30),
       },
-      crashes: this.crashes(),
+      crashes: await this.crashes(),
       audioDrift: await this.audioDrift(),
     };
   }
@@ -237,29 +237,26 @@ export class DiagnosticsService {
       ['vd-tts-worker.log', 512 * 1024],
     ];
     for (const [name, max] of tails) {
-      const t = tailFile(path.join(logs, name), max);
+      const t = await tailFile(path.join(logs, name), max);
       if (t) text(`logs/${name}`, t);
     }
-    try {
-      for (const name of readdirSync(path.join(logs, 'engines'))) {
-        if (!name.endsWith('.log')) continue;
-        text(`logs/engines/${name}`, tailFile(path.join(logs, 'engines', name), 512 * 1024));
-      }
-    } catch {
-      /* no engine has run */
+    const engineLogs = await fsp.readdir(path.join(logs, 'engines')).catch((): string[] => []);
+    for (const name of engineLogs) {
+      if (!name.endsWith('.log')) continue;
+      text(`logs/engines/${name}`, await tailFile(path.join(logs, 'engines', name), 512 * 1024));
     }
-    for (const c of this.crashes()) {
+    for (const c of await this.crashes()) {
       try {
-        text(`crash/${path.basename(c.file)}`, readFileSync(c.file, 'utf8').slice(0, 4 * 1024 * 1024));
+        text(`crash/${path.basename(c.file)}`, (await fsp.readFile(c.file, 'utf8')).slice(0, 4 * 1024 * 1024));
       } catch {
         /* moved meanwhile */
       }
     }
     const dir = path.join(logs, 'support');
-    mkdirSync(dir, { recursive: true });
+    await fsp.mkdir(dir, { recursive: true });
     const file = path.join(dir, `support-${now.toISOString().replace(/[:.]/g, '-')}.zip`);
     const zip = buildZip(entries, now);
-    writeFileSync(file, zip);
+    await fsp.writeFile(file, zip);
     return { path: file, sizeBytes: zip.length };
   }
 }

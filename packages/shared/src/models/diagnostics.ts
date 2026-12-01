@@ -47,8 +47,14 @@ export interface BackendHealth {
 export interface StallRecord {
   at: string;
   heldMs: number;
+  /** The backend's processor time meanwhile: near heldMs, it computed; well under, it waited (a synchronous call, paging). */
+  cpuMs?: number;
+  /** Garbage collection within it. */
+  gcMs?: number;
   /** The dubs and their steps, the long jobs and the requests of that time, in a few words. */
   during: string;
+  /** What held it, from the sampling profile kept after a first stall (diagnostics/stallProfile.ts): "62% fn (file:line) < caller". */
+  stacks?: string[];
 }
 
 /** A backend that ended without being asked to (the shell's watchdog writes it). */

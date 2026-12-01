@@ -9,9 +9,11 @@
  * and it is logged at once with the dubs and their steps, the long jobs, and
  * the requests that were in flight while it lasted.
  */
-import { performance } from 'node:perf_hooks';
+import { PerformanceObserver, performance } from 'node:perf_hooks';
 
 import type { StallRecord } from '@videodubber/shared';
+
+import { cpuWords } from './stallProfile.js';
 
 /** How often the watch looks at the clock. */
 export const STALL_WATCH_MS = 200;
@@ -65,6 +67,12 @@ export interface StallWatchDeps {
   /** What the app was doing between two times on the performance clock, in a few words. */
   context: (fromMs: number, toMs: number) => string;
   log: (message: string) => void;
+  /** The process's processor time so far (process.cpuUsage; tests). */
+  cpu?: () => { user: number; system: number };
+  /** Milliseconds of garbage collection between two times on the performance clock ({@link gcTracker}). */
+  gcMs?: (fromMs: number, toMs: number) => number;
+  /** A stall just ended (after it is logged): the profiler takes its stacks. */
+  onStall?: (record: StallRecord) => void;
   /** The performance clock (tests). */
   now?: () => number;
   /** The wall clock (tests). */
@@ -76,10 +84,16 @@ export interface StallWatchDeps {
 export class StallWatch {
   private timer: ReturnType<typeof setInterval> | undefined;
   private last: number;
+  private lastCpu: { user: number; system: number };
   private readonly kept: StallRecord[] = [];
 
   constructor(private readonly deps: StallWatchDeps) {
     this.last = this.now();
+    this.lastCpu = this.cpu();
+  }
+
+  private cpu(): { user: number; system: number } {
+    return this.deps.cpu ? this.deps.cpu() : process.cpuUsage();
   }
 
   private now(): number {
@@ -89,6 +103,7 @@ export class StallWatch {
   start(): void {
     if (this.timer) return;
     this.last = this.now();
+    this.lastCpu = this.cpu();
     this.timer = setInterval(() => this.check(), this.deps.intervalMs ?? STALL_WATCH_MS);
     this.timer.unref?.();
   }
@@ -101,8 +116,11 @@ export class StallWatch {
   /** The timer's job (tests call it): the stall that just ended, if this tick came late enough. */
   check(): StallRecord | undefined {
     const now = this.now();
+    const cpu = this.cpu();
     const heldMs = Math.round(now - this.last - (this.deps.intervalMs ?? STALL_WATCH_MS));
+    const cpuMs = Math.round((cpu.user - this.lastCpu.user + cpu.system - this.lastCpu.system) / 1000);
     this.last = now;
+    this.lastCpu = cpu;
     if (heldMs < (this.deps.thresholdMs ?? STALL_LOG_MS)) return undefined;
     let during: string;
     try {
@@ -110,11 +128,30 @@ export class StallWatch {
     } catch (err) {
       during = `(could not tell: ${String(err)})`;
     }
-    const record: StallRecord = { at: (this.deps.wallNow?.() ?? new Date()).toISOString(), heldMs, during };
+    const gcMs = this.deps.gcMs ? Math.round(this.deps.gcMs(now - heldMs, now)) : undefined;
+    const record: StallRecord = {
+      at: (this.deps.wallNow?.() ?? new Date()).toISOString(),
+      heldMs,
+      cpuMs,
+      ...(gcMs !== undefined ? { gcMs } : {}),
+      during,
+    };
     this.kept.push(record);
     if (this.kept.length > KEEP_STALLS) this.kept.splice(0, this.kept.length - KEEP_STALLS);
-    this.deps.log(`[stall] the event loop was held for ${heldMs} ms, until ${record.at}, during: ${during}`);
+    // Busy or waiting decides where to look: code that computes, or a
+    // synchronous call and memory paged out (2026-12-01: five stalls).
+    this.deps.log(
+      `[stall] the event loop was held for ${heldMs} ms, until ${record.at}; ${cpuWords(cpuMs, heldMs)}` +
+        `${gcMs !== undefined ? `, ${gcMs} ms of it collecting garbage` : ''}; during: ${during}`,
+    );
+    this.deps.onStall?.(record);
     return record;
+  }
+
+  /** The stacks the profiler found for a stall, kept with it for diagnostics. */
+  annotate(record: StallRecord, stacks: readonly string[]): void {
+    const kept = this.kept.find((r) => r === record || r.at === record.at);
+    if (kept) kept.stacks = [...stacks];
   }
 
   /** The last stalls, oldest first. */
@@ -123,9 +160,28 @@ export class StallWatch {
   }
 }
 
+/**
+ * Garbage collection as it happens (a PerformanceObserver of 'gc' entries),
+ * for the time it took within a stall. Keeps the last few hundred.
+ */
+export function gcTracker(): { msBetween: (fromMs: number, toMs: number) => number; disconnect: () => void } {
+  const entries: { start: number; end: number }[] = [];
+  const observer = new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) entries.push({ start: e.startTime, end: e.startTime + e.duration });
+    if (entries.length > 500) entries.splice(0, entries.length - 500);
+  });
+  observer.observe({ entryTypes: ['gc'] });
+  return {
+    msBetween: (fromMs, toMs) =>
+      entries.reduce((t, e) => t + Math.max(0, Math.min(e.end, toMs) - Math.max(e.start, fromMs)), 0),
+    disconnect: () => observer.disconnect(),
+  };
+}
+
 /** The words of a stall's context: what ran, each list only when it has something. Pure. */
 export function describeWork(work: {
   steps: readonly { projectId: string; step: string }[];
+  /** Jobs at work: one waiting in the queue holds nothing (2026-12-01: 16 queued dubs made the line unreadable). */
   jobs: readonly { kind: string; projectId?: string }[];
   requests: readonly string[];
 }): string {

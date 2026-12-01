@@ -2927,6 +2927,9 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     else this.queue.push(project.id);
     this.queued.add(project.id);
     dubRuns.scheduled(project, { queued: true, ...(retryFromStep ? { fromStep: retryFromStep } : {}) });
+    // Why it waits, when the rule was asked just now; else the queue's next look says it.
+    const held = 'held' in decision ? decision.held.get(project.id) : undefined;
+    if (held) dubRuns.waiting(project.id, held);
     return { started: false, queued: true, position: this.queuePosition(project.id) };
   }
 
@@ -3052,6 +3055,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       shareGpu: this.shareGpu,
       ...(externalHeavyOwner ? { externalHeavyOwner } : {}),
     });
+    // Each dub left waiting says why in the activity list (activity/dubRuns.ts).
+    for (const [projectId, held] of decision.held) dubRuns.waiting(projectId, held);
     if (decision.start.length === 0) return false;
 
     let dispatched = false;
@@ -3360,9 +3365,17 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       shareGpu: this.shareGpu,
       ...(externalHeavyOwner ? { externalHeavyOwner } : {}),
     });
-    // A dub the rule would start now and nothing started: it waited on what
-    // changed by itself (memory freed up). Look again now (finding #15).
-    if (this.queue.some((id) => !held.has(id))) void this.pump();
+    // The queue as the rule just read it. Listed after the reads below, a dub
+    // the look at the end had started meanwhile was in neither list.
+    const entries = this.queue.map((projectId, i) => ({
+      projectId,
+      name: names.get(projectId) ?? projectId,
+      position: i + 1,
+      reason: held.get(projectId)?.reason ?? ('no-slot' as const),
+      // Not held by the rule: it starts now (the look at the end).
+      message: held.get(projectId)?.message ?? 'Starting now.',
+      ...(held.get(projectId)?.heldBy ? { heldBy: held.get(projectId)!.heldBy! } : {}),
+    }));
     // Who has the graphics card, and who waits for it, oldest first.
     const laneOwner = this.deps.engines?.heavyLaneOwner();
     const waiting = new Map<string, number>();
@@ -3372,7 +3385,7 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       if (laneOwner !== undefined) return laneHolderLabel(laneOwner, (id) => names.get(id));
       return hold ? holderName(hold.holder) : undefined;
     };
-    return {
+    const state: QueueState = {
       maxProjects: capacity.maxProjects,
       budgetPoints: capacity.budgetPoints,
       usedPoints: this.runningRuns().reduce((sum, r) => sum + r.points, 0),
@@ -3412,16 +3425,13 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       ...(laneOwner ? { laneOwner } : {}),
       holds: (this.deps.holds?.live() ?? []).map(holdView),
       shareGpu: this.shareGpu,
-      entries: this.queue.map((projectId, i) => ({
-        projectId,
-        name: names.get(projectId) ?? projectId,
-        position: i + 1,
-        reason: held.get(projectId)?.reason ?? 'no-slot',
-        // Not held by the rule: it starts now (the look below).
-        message: held.get(projectId)?.message ?? 'Starting now.',
-        ...(held.get(projectId)?.heldBy ? { heldBy: held.get(projectId)!.heldBy! } : {}),
-      })),
+      entries,
     };
+    // A dub the rule would start now and nothing started: it waited on what
+    // changed by itself (memory freed up). Look again, once this reply is
+    // made (finding #15).
+    if (entries.some((e) => !held.has(e.projectId))) void this.pump();
+    return state;
   }
 
   /** Re-evaluate the queue (e.g. after the user changed the limit or resumed). */

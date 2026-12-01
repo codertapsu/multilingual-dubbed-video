@@ -68,6 +68,8 @@ import {
 } from '@videodubber/shared';
 import { buildInfo } from './buildInfo.js';
 import { HealthMonitor, installNativeCrashEvidence, takeRecoveredCrash } from './diagnostics/health.js';
+import { describeWork, RequestSpans, StallWatch } from './diagnostics/stallWatch.js';
+import { activity } from './activity/registry.js';
 import { RunActivity } from './diagnostics/runActivity.js';
 import { cpuLoadOf, ffmpegThreads, lightSlots, speakerParts, type CpuLoad } from './system/cpuAllocator.js';
 import {
@@ -517,6 +519,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       busy: () => runActivity.anyRunning(),
     });
   health.start();
+  // The stalls themselves, logged as they end with what ran meanwhile
+  // (diagnostics/stallWatch.ts): five on 2026-12-01 stayed unexplained.
+  const requestSpans = new RequestSpans();
+  const stallWatch = new StallWatch({
+    context: (fromMs, toMs) =>
+      describeWork({
+        steps: [...runActivity.steps()].map(([projectId, step]) => ({ projectId, step })),
+        jobs: activity.list({ active: true }).map((a) => ({ kind: a.kind, ...(a.projectId ? { projectId: a.projectId } : {}) })),
+        requests: requestSpans.during(fromMs, toMs),
+      }),
+    log: (m) => {
+      console.warn(m);
+      structured.write({ level: 'warn', msg: m, event: 'stall' });
+    },
+  });
+  stallWatch.start();
   // The processor, shared between what runs at once (system/cpuAllocator.ts):
   // the working engines first, then ffmpeg jobs and speaker detection's parts
   // in what they leave. Called only once the orchestrator below is made.
@@ -790,6 +808,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   app.addHook('onClose', async () => {
     clearInterval(gateTimer);
     health.stop();
+    stallWatch.stop();
   });
 
   // What downloads do while a dub runs, here: the user's choice and what it
@@ -865,6 +884,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // up (claude-dubber, 2026-11-23).
   const slowTimers = new WeakMap<FastifyRequest, NodeJS.Timeout>();
   app.addHook('onRequest', (req, _reply, done) => {
+    // An event stream stays open for hours: it would be "during" every stall.
+    if (!String(req.headers.accept ?? '').includes('text/event-stream')) {
+      requestSpans.begin(req.id, `${req.method} ${req.url.split('?')[0]}`, performance.now());
+    }
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
       const started = Date.now();
       const mcpRequestId = req.headers['x-request-id'];
@@ -899,6 +922,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // change (not the screens' polling). The plugin sends its tool call's id as
   // X-Request-Id, so its errors can point at these lines.
   app.addHook('onResponse', async (req, reply) => {
+    requestSpans.end(req.id, performance.now());
     const slow = slowTimers.get(req);
     if (slow) clearTimeout(slow);
     const ms = Math.round(reply.elapsedTime);
@@ -929,6 +953,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
         ...(health.latest() ? { latest: health.latest()! } : {}),
         peak: health.peak(),
         samples: health.samples(),
+        ...(stallWatch.stalls().length > 0 ? { stalls: stallWatch.stalls() } : {}),
         ...(options.recoveredCrash ? { recoveredFrom: options.recoveredCrash } : {}),
       };
     },

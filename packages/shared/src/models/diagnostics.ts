@@ -37,8 +37,18 @@ export interface BackendHealth {
   peak: { rssMb: number; heapUsedMb: number; lagMaxMs: number };
   /** The last hour or so, oldest first. */
   samples: HealthSample[];
+  /** The last times the event loop was held a second or more, oldest first, with what ran then. */
+  stalls?: StallRecord[];
   /** A crash of the previous backend this one was restarted after, when there was one. */
   recoveredFrom?: BackendCrash;
+}
+
+/** The event loop held (diagnostics/stallWatch.ts): when it ended, for how long, and what ran meanwhile. */
+export interface StallRecord {
+  at: string;
+  heldMs: number;
+  /** The dubs and their steps, the long jobs and the requests of that time, in a few words. */
+  during: string;
 }
 
 /** A backend that ended without being asked to (the shell's watchdog writes it). */

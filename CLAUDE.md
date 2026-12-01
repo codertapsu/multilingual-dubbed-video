@@ -347,8 +347,15 @@ projects live on a 2.5" hard disk, and a synchronous call there holds every requ
   the headers off the event loop.
 - The atomic publish renamed each re-render over the previous one with `renameSync`: 0.5–1.6 s per GB.
 
+- The chunked voice timeline removed its intermediates (one full-length WAV per 32 clips: gigabytes
+  on a long video) with one `rmSync` at the end of every such mix. `tts-timeline.ts` is async
+  throughout now.
+
 Check many files with `assertInputsReadable` and one with `assertInputReadableAsync` (`exec.ts`).
-`atomic.ts` never touches the disk synchronously (`atomic.test.ts`).
+`atomic.ts` and `tts-timeline.ts` never touch the disk synchronously (their tests scan the source).
+A stall of a second or more is logged as it ends, with the dubs' steps, the jobs and the requests
+that overlapped it (`diagnostics/stallWatch.ts`; `get_diagnostics` lists the last ones): read those
+lines before guessing at a cause.
 
 **Python must be 3.12, not ">= 3.12".** The bundled runtime is CPython 3.12.16 (`fetch-python` runs
 `uv python install 3.12`, so the patch version is whatever the pinned uv knows — bumping uv moves it;

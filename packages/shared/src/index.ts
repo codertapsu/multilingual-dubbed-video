@@ -252,6 +252,7 @@ export type {
   HealthSample,
   ProjectWarning,
   ProjectWarningCode,
+  StallRecord,
   StepDetail,
 } from './models/diagnostics.js';
 

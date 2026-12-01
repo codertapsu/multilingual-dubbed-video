@@ -214,7 +214,9 @@ reads only what no line holds and the parts of a split subtitle, and adds lines,
 a locked line, a song or a line it cannot place. `useBurnedInSubtitles` makes the subtitles the
 transcript instead: one frame per subtitle (`readBandFrames`) read by the `ocr-rapid` pack
 (`vd_ocr`, the PP-OCRv4 recogniser on each text line's box only), falling back to STT with a
-`burned-in-fallback` warning, never silently. A subtitle whose read makes no line (`usableRead`,
+`burned-in-fallback` warning, never silently. Every read is cleaned as a person cleaned 955
+lines of Tây Du Ký (`cleanSubtitleText`: the channel badge, `#`, `丨`, unpaired brackets, marks at
+the edges; letters and digits stay). A subtitle whose read makes no line (`usableRead`,
 the one rule) is read again at its middle and three quarters in (`rereadSubtitles`, once:
 `subtitle_ocr.json` says `reread`). 314 of 1,082 empty reads of five series were sharp at their
 middle, about 1 % of the dialogue lost. Then only the subtitles a read found text in count as

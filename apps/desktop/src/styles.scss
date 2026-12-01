@@ -33,6 +33,7 @@
   --vd-primary: #2563eb;
   --vd-primary-hover: #1d4ed8;
   --vd-primary-soft: #e6eefe;
+  --vd-primary-soft-ink: #1d4ed8;
   --vd-primary-contrast: #ffffff;
   --vd-success: #15803d;
   --vd-success-bg: #e4f5ea;
@@ -76,6 +77,14 @@
   --vd-sp-5: 24px;
   --vd-sp-6: 32px;
 
+  /* Layout. A screen fills the window: lists, grids and the timeline take the
+     width a large monitor has (the 1100px cap left more than half of a 2560px
+     screen empty), while running text keeps a line length that reads well. */
+  --vd-gutter: clamp(16px, 2.2vw, 48px);
+  --vd-measure: 100ch;
+  --vd-width-narrow: 1000px;
+  --vd-width-form: 1120px;
+
   /* Radii + elevation */
   --vd-radius: 9px;
   --vd-radius-sm: 6px;
@@ -109,6 +118,7 @@
   --vd-primary: #4f8cff;
   --vd-primary-hover: #6a9dff;
   --vd-primary-soft: #1b2a45;
+  --vd-primary-soft-ink: #9ab9ff;
   --vd-primary-contrast: #ffffff;
   --vd-success: #4ade80;
   --vd-success-bg: #143024;
@@ -299,6 +309,18 @@ a:hover {
 .btn-ghost:hover:not(:disabled) {
   background: var(--vd-surface-2);
 }
+/* The action every row of a long list offers (install a voice, use a
+   download): the primary colour, softly. A full-width voice list in solid
+   blue was sixty bright buttons on one screen. */
+.btn-soft {
+  background: var(--vd-primary-soft);
+  border-color: transparent;
+  color: var(--vd-primary-soft-ink);
+}
+.btn-soft:hover:not(:disabled) {
+  background: var(--vd-primary-soft);
+  border-color: var(--vd-primary);
+}
 .btn-sm {
   padding: var(--vd-sp-1) var(--vd-sp-3);
   font-size: 0.85rem;
@@ -453,6 +475,12 @@ legend {
   flex-direction: column;
   gap: var(--vd-sp-4);
 }
+/* The gap spaces a stack's children: a heading's or a paragraph's own margin
+   only doubled it (28px under every card title). Zero specificity, so a
+   component that wants a margin still sets one. */
+.stack > :where(h1, h2, h3, p) {
+  margin-bottom: 0;
+}
 
 /* The tighter stack (a label over its control and hint, a list row's lines).
    Many screens use it; it lived in two components only, so elsewhere the
@@ -466,6 +494,11 @@ legend {
   display: flex;
   gap: var(--vd-sp-3);
   align-items: center;
+}
+/* Beside other things, a heading's or a line's bottom margin only lifted it
+   off the row's centre: a card's title sat 6px above the button beside it. */
+.row > :where(h1, h2, h3, p) {
+  margin-bottom: 0;
 }
 .row-between {
   justify-content: space-between;
@@ -523,6 +556,14 @@ legend {
   color: var(--vd-info);
   background: var(--vd-info-bg);
 }
+/* What a thing is (a series, a part of one), not how it is doing: outlined
+   and grey, so it never reads as a state. The series tag was amber, the
+   colour of a warning, on every series. */
+.badge-tag {
+  color: var(--vd-text-muted);
+  background: transparent;
+  border-color: var(--vd-border-strong);
+}
 
 /* ---------------------------- Progress ---------------------------- */
 .progress {
@@ -553,12 +594,74 @@ legend {
   }
 }
 
+/* An error banner with nothing to say takes no room. Empty, it was still a
+   flex item, so every screen's stack put a blank gap where it sat. */
+vd-error-banner:not(:has(*)) {
+  display: none;
+}
+
 /* ---------------------------- Layout helpers ---------------------------- */
+/* A screen: the window's whole width, with a margin that grows with it. */
 .page {
   width: 100%;
-  max-width: 1100px;
   margin: 0 auto;
-  padding: var(--vd-sp-5);
+  padding: var(--vd-sp-5) var(--vd-gutter) var(--vd-sp-6);
+}
+/* A one-column flow (a wizard, a guide, a form): centred at a width that
+   reads well; on a wide window the extra width is margin, not longer lines. */
+.page-narrow {
+  max-width: calc(var(--vd-width-narrow) + 2 * var(--vd-gutter));
+}
+/* Running text keeps its measure however wide the screen. Zero specificity:
+   a boxed note that should span its card says `max-width: none`. */
+.page :where(p, .hint) {
+  max-width: var(--vd-measure);
+}
+
+/* A screen's head: its title and one-line explanation on the left, its own
+   actions on the right. The title's and the line's margins used to add up to
+   ~45px above the first card, more on some screens than on others. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vd-sp-3) var(--vd-sp-5);
+  margin-bottom: var(--vd-sp-2);
+
+  h1 {
+    margin: 0;
+  }
+  p {
+    margin: var(--vd-sp-1) 0 0;
+  }
+}
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vd-sp-2);
+}
+
+/* Two columns of cards on a wide window, one column on a narrow one: a
+   screen of independent cards stops being a 2000px-wide stack of short
+   lines. A screen sets its columns' shares through --vd-columns. */
+.page-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--vd-sp-4) var(--vd-sp-5);
+  align-items: start;
+}
+.page-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vd-sp-4);
+  min-width: 0;
+}
+@media (min-width: 1360px) {
+  .page-columns {
+    grid-template-columns: var(--vd-columns, minmax(0, 1fr) minmax(0, 1fr));
+  }
 }
 
 .visually-hidden {

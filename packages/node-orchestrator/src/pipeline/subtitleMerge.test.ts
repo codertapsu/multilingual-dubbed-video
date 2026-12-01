@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+import type { TranscriptSegment } from '@videodubber/shared';
+
+import { cleanSubtitleText, mergeCandidates, planSubtitleMerge, type MergeRead } from './subtitleMerge.js';
+
+const line = (id: string, startMs: number, endMs: number, sourceText: string, more: Partial<TranscriptSegment> = {}): TranscriptSegment => ({
+  id,
+  index: Number(id.slice(4)) - 1,
+  startMs,
+  endMs,
+  sourceText,
+  ...more,
+});
+const ev = (startMs: number, endMs: number) => ({ startMs, endMs });
+const read = (text: string, confidence = 0.99): MergeRead => ({ text, confidence });
+const reads = (entries: [number, MergeRead][]) => new Map(entries);
+
+describe('the subtitles the scan adds', () => {
+  it('reads only the subtitles no line holds and the parts of a split one', () => {
+    const lines = [line('seg_0001', 0, 1000, 'a'), line('seg_0002', 1200, 4000, 'b')];
+    const oldEvents = [ev(0, 1000), ev(1200, 4000), ev(6000, 7000)];
+    const newEvents = [ev(0, 1000), ev(1200, 2400), ev(2600, 4000), ev(6000, 7000)];
+    expect(mergeCandidates(lines, oldEvents, newEvents)).toEqual({ missing: [3], splits: [{ old: ev(1200, 4000), parts: [1, 2] }] });
+  });
+});
+
+describe('merging them into the transcript', () => {
+  // Tây Du Ký 29:27: one line made of one subtitle, which held two.
+  const before = line('seg_0001', 0, 900, '你可愿西行', { speakerId: 'SPEAKER_106' });
+  const split = line('seg_0002', 1000, 4000, '老僧多谢', { speakerId: 'SPEAKER_116', voiceId: 'vi-thu', speakerLowConfidence: undefined });
+  const after = line('seg_0003', 4200, 5000, '去吧', { speakerId: 'SPEAKER_100' });
+  const oldEvents = [ev(0, 900), ev(1000, 4000), ev(4200, 5000)];
+  const newEvents = [ev(0, 900), ev(1000, 2400), ev(2600, 4000), ev(4200, 5000)];
+
+  it('keeps the line on the part it was read from, and makes the other part a line with its speaker, unsure', () => {
+    const plan = planSubtitleMerge({
+      lines: [before, split, after],
+      oldEvents,
+      newEvents,
+      reads: reads([
+        [1, read('老僧多谢')],
+        [2, read('圣僧点化')],
+      ]),
+      sourceLanguage: 'zh',
+      parts: [{ index: 3, startMs: 0, endMs: 10_000 }],
+    });
+    expect(plan.lines.map((l) => [l.id, l.startMs, l.endMs, l.sourceText, l.speakerId])).toEqual([
+      ['seg_0001', 0, 900, '你可愿西行', 'SPEAKER_106'],
+      ['seg_0002', 1000, 2400, '老僧多谢', 'SPEAKER_116'],
+      ['seg_0003', 2600, 4000, '圣僧点化', 'SPEAKER_116'],
+      ['seg_0004', 4200, 5000, '去吧', 'SPEAKER_100'],
+    ]);
+    // The kept line keeps every field; only the new one is marked unsure.
+    expect(plan.lines[1]).toMatchObject({ voiceId: 'vi-thu' });
+    expect(plan.lines[1]!.speakerLowConfidence).toBeUndefined();
+    expect(plan.lines[2]).toMatchObject({ speakerLowConfidence: true });
+    expect(plan.changes).toEqual([
+      {
+        kind: 'split',
+        id: 'seg_0003',
+        startMs: 2600,
+        endMs: 4000,
+        text: '圣僧点化',
+        speakerId: 'SPEAKER_116',
+        speakerFrom: 'split-line',
+        splitFrom: { id: 'seg_0002', newId: 'seg_0002', startMs: 1000, endMs: 2400, text: '老僧多谢' },
+        before: { id: 'seg_0002', startMs: 1000, endMs: 2400, text: '老僧多谢', speakerId: 'SPEAKER_116' },
+        after: { id: 'seg_0004', startMs: 4200, endMs: 5000, text: '去吧', speakerId: 'SPEAKER_100' },
+        part: 3,
+      },
+    ]);
+    expect(plan.range).toEqual({ fromMs: 1000, toMs: 4000 });
+  });
+
+  it('moves the start of a line whose text is the second part, and makes the first part a line', () => {
+    const plan = planSubtitleMerge({
+      lines: [before, line('seg_0002', 1000, 4000, '后来我想起来', { speakerId: 'SPEAKER_101' }), after],
+      oldEvents,
+      newEvents,
+      reads: reads([
+        [1, read('我为何留下呢')],
+        [2, read('后来我想起来')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.lines.slice(1, 3).map((l) => [l.startMs, l.endMs, l.sourceText])).toEqual([
+      [1000, 2400, '我为何留下呢'],
+      [2600, 4000, '后来我想起来'],
+    ]);
+    expect(plan.changes.map((c) => [c.kind, c.text, c.speakerId])).toEqual([['split', '我为何留下呢', 'SPEAKER_101']]);
+  });
+
+  it('adds a subtitle no line holds, with the nearest line\'s speaker, unsure', () => {
+    const plan = planSubtitleMerge({
+      lines: [before, after],
+      oldEvents: [ev(0, 900), ev(2000, 3000), ev(4200, 5000)],
+      newEvents: [ev(0, 900), ev(2000, 3000), ev(4200, 5000)],
+      reads: reads([[1, read('好人难做')]]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.changes).toMatchObject([{ kind: 'added', id: 'seg_0002', startMs: 2000, endMs: 3000, text: '好人难做', speakerFrom: 'nearest-line' }]);
+    // Nearer to the line after it (1,200 ms) than to the one before (1,100 ms)? No: before.
+    expect(plan.changes[0]!.speakerId).toBe('SPEAKER_106');
+    expect(plan.lines[1]).toMatchObject({ speakerLowConfidence: true });
+  });
+
+  it('never touches a locked line or a song, and reports them', () => {
+    for (const fixed of [{ locked: true }, { song: true }]) {
+      const plan = planSubtitleMerge({
+        lines: [before, { ...split, ...fixed }, after],
+        oldEvents,
+        newEvents,
+        reads: reads([
+          [1, read('老僧多谢')],
+          [2, read('圣僧点化')],
+        ]),
+        sourceLanguage: 'zh',
+      });
+      expect(plan.changes).toEqual([]);
+      expect(plan.lines.map((l) => [l.startMs, l.endMs])).toEqual([
+        [0, 900],
+        [1000, 4000],
+        [4200, 5000],
+      ]);
+      expect(plan.skipped).toMatchObject([{ reason: 'locked' in fixed ? 'locked' : 'song', lineId: 'seg_0002' }]);
+    }
+  });
+
+  it('makes a subtitle between two sung lines a song too', () => {
+    const plan = planSubtitleMerge({
+      lines: [{ ...before, song: true }, { ...after, song: true }],
+      oldEvents: [ev(0, 900), ev(4200, 5000)],
+      newEvents: [ev(0, 900), ev(2000, 3000), ev(4200, 5000)],
+      reads: reads([[1, read('月亮代表我的心')]]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.changes).toMatchObject([{ kind: 'added', song: true }]);
+    expect(plan.lines[1]).toMatchObject({ song: true });
+  });
+
+  it('leaves alone the same subtitle read twice, a line it cannot place, and reads it cannot use', () => {
+    // A cut of the picture behind one subtitle split it: both parts read the same.
+    const same = planSubtitleMerge({
+      lines: [before, split, after],
+      oldEvents,
+      newEvents,
+      reads: reads([
+        [1, read('老僧多谢')],
+        [2, read('老僧多谢!')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(same.changes).toEqual([]);
+    expect(same.skipped).toMatchObject([{ reason: 'repeat' }]);
+    // The line's text is neither read: someone rewrote it.
+    const rewritten = planSubtitleMerge({
+      lines: [before, { ...split, sourceText: '多谢圣僧' }, after],
+      oldEvents,
+      newEvents,
+      reads: reads([
+        [1, read('一切有为法')],
+        [2, read('如梦幻泡影')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(rewritten.changes).toEqual([]);
+    expect(rewritten.skipped).toMatchObject([{ reason: 'unsure', lineId: 'seg_0002' }]);
+    // Unsure, Latin letters only, nothing left once cleaned.
+    const unusable = planSubtitleMerge({
+      lines: [before, after],
+      oldEvents: [ev(0, 900), ev(4200, 5000)],
+      newEvents: [ev(0, 900), ev(1000, 1800), ev(2000, 2800), ev(3000, 3800), ev(4200, 5000)],
+      reads: reads([
+        [1, read('好人难做', 0.4)],
+        [2, read('ABC')],
+        [3, read('关注持续更新 #')],
+      ]),
+      sourceLanguage: 'zh',
+    });
+    expect(unusable.changes).toEqual([]);
+    expect(unusable.skipped.map((s) => s.reason)).toEqual(['unreadable', 'not-source-script', 'unreadable']);
+  });
+
+  it("adds nothing a neighbour already says, as a fade or a line folded in by hand", () => {
+    const plan = planSubtitleMerge({
+      lines: [before, line('seg_0002', 3000, 5000, '好人难做我就说吧', { speakerId: 'SPEAKER_100' })],
+      oldEvents: [ev(0, 900), ev(3000, 5000)],
+      newEvents: [ev(0, 900), ev(1500, 2500), ev(3000, 5000)],
+      reads: reads([[1, read('好人难做')]]),
+      sourceLanguage: 'zh',
+    });
+    expect(plan.changes).toEqual([]);
+    expect(plan.skipped).toMatchObject([{ reason: 'repeat', text: '好人难做' }]);
+  });
+});
+
+describe('a read as a line keeps it', () => {
+  it('without the channel badge (and its misreads), # and 丨, or a bracket without its pair', () => {
+    expect(cleanSubtitleText('你可愿西行#')).toBe('你可愿西行');
+    expect(cleanSubtitleText('关注持续更新 老僧多谢')).toBe('老僧多谢');
+    expect(cleanSubtitleText('关汪持续更新丨圣僧点化')).toBe('圣僧点化');
+    expect(cleanSubtitleText('【好人难做')).toBe('好人难做');
+    expect(cleanSubtitleText('（笑）好人难做')).toBe('（笑）好人难做');
+    // Ordinary words that share two of its characters stay.
+    expect(cleanSubtitleText('我们会持续努力')).toBe('我们会持续努力');
+  });
+});

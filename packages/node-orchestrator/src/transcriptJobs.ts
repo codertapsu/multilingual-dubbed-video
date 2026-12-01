@@ -4,6 +4,9 @@
  *   GET /projects/:id/lines/retranscribe/:jobId   a re-transcription job (a range
  *       over 15 minutes, POST /projects/:id/lines/retranscribe answered 202):
  *       windows done, each window's outcome, the totals once it ended
+ *   GET /projects/:id/lines/rescan-subtitles/:jobId   a rescan of the burned-in
+ *       subtitles (POST /projects/:id/lines/rescan-subtitles, MCP rescan_subtitles):
+ *       what it is doing, then the plan or what it changed
  *   GET /projects/:id/jobs   what works on the project now, and what ended in the
  *       last 30 minutes, whoever started it (get_project lists it): speaker
  *       detection, re-transcription, and every other kind in the activity list
@@ -38,7 +41,7 @@ export interface ProjectJobView {
 }
 
 /** Jobs this process runs itself: a running entry of these kinds it does not run died with an earlier one. */
-const OWN_KINDS: ReadonlySet<string> = new Set(['speakers.detect', 'lines.retranscribe']);
+const OWN_KINDS: ReadonlySet<string> = new Set(['speakers.detect', 'lines.retranscribe', 'lines.subtitles']);
 /** Ended jobs stay listed this long. */
 const RECENT_MS = 30 * 60_000;
 const MAX_JOBS = 10;
@@ -95,12 +98,29 @@ export function projectJobViews(
 }
 
 export interface TranscriptJobRoutesDeps {
-  orchestrator: Pick<LocalJobOrchestrator, 'retranscribeJob' | 'speakerJobState' | 'liveLineJobIds'>;
+  orchestrator: Pick<LocalJobOrchestrator, 'retranscribeJob' | 'subtitleRescanJob' | 'speakerJobState' | 'liveLineJobIds'>;
   store: Pick<ProjectStore, 'getProject'>;
   sendError: (reply: FastifyReply, err: unknown) => unknown;
 }
 
 export function registerTranscriptJobRoutes(app: FastifyInstance, deps: TranscriptJobRoutesDeps): void {
+  app.get(
+    '/projects/:id/lines/rescan-subtitles/:jobId',
+    async (req: FastifyRequest<{ Params: { id: string; jobId: string } }>, reply) => {
+      const job = deps.orchestrator.subtitleRescanJob(req.params.id, req.params.jobId);
+      if (!job) {
+        return reply.status(404).send({
+          error: {
+            code: 'UNKNOWN',
+            message:
+              'No such rescan of the subtitles: the app restarted since, or it ended long ago. Its plan is in audio/subtitle_merge_report.json; what it applied is in the edit history.',
+          },
+        });
+      }
+      return job;
+    },
+  );
+
   app.get(
     '/projects/:id/lines/retranscribe/:jobId',
     async (req: FastifyRequest<{ Params: { id: string; jobId: string } }>, reply) => {

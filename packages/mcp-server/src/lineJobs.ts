@@ -202,3 +202,90 @@ export function renderProjectJobs(jobs: readonly ProjectJobLite[]): string[] {
     return `  - ${j.title}: ${j.state}${pct}${detail ? ` (${detail})` : ''}${eta}${who}${next}`;
   });
 }
+
+/** A line a rescan of the subtitles made (rescan_subtitles; the app's subtitleMerge.ts MergeChange). */
+export interface SubtitleRescanChangeLite {
+  kind: 'added' | 'split';
+  id: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+  speakerId?: string;
+  speakerFrom: 'split-line' | 'nearest-line' | 'none';
+  song?: true;
+  splitFrom?: { id: string; newId: string; startMs: number; endMs: number; text: string };
+  before?: { id: string; text: string; speakerId?: string };
+  after?: { id: string; text: string; speakerId?: string };
+  part?: number;
+}
+
+/** GET /projects/:id/lines/rescan-subtitles/:jobId. */
+export interface SubtitleRescanJobLite {
+  id: string;
+  projectId: string;
+  state: 'running' | 'done' | 'failed';
+  apply: boolean;
+  stage?: 'scan' | 'cut' | 'read' | 'reread';
+  percent?: number;
+  error?: string;
+  result?: {
+    applied: boolean;
+    added: number;
+    split: number;
+    skipped: Record<string, number>;
+    perPart: { part: number; added: number; split: number }[];
+    subtitles: { before: number; now: number };
+    readNow: number;
+    reportPath: string;
+    first: SubtitleRescanChangeLite[];
+  };
+}
+
+const RESCAN_STAGES: Record<NonNullable<SubtitleRescanJobLite['stage']>, string> = {
+  scan: 'scanning the picture',
+  cut: 'cutting the subtitles out',
+  read: 'reading them',
+  reread: 'reading again what read empty',
+};
+
+const SKIP_WORDS: Record<string, string> = {
+  locked: 'on a locked line',
+  song: 'on a song line',
+  unsure: "on a line whose text matches neither part (or a part some line there holds already)",
+  unreadable: 'read nothing usable (empty or unsure)',
+  'not-source-script': "not in the source's script",
+  repeat: "a neighbour's text again (a fade, or a line folded in by hand)",
+  'no-room': 'no room between its neighbours',
+};
+
+/** A rescan of the subtitles: where it is, or what it plans or did. */
+export function renderSubtitleRescanJob(job: SubtitleRescanJobLite): string {
+  if (job.state === 'running') {
+    const stage = job.stage ? `${RESCAN_STAGES[job.stage]}${job.percent !== undefined ? ` ${job.percent}%` : ''}` : 'starting';
+    return `The rescan of the subtitles (job ${job.id}) is still running: ${stage}. Follow it with rescan_subtitles projectId=${job.projectId} jobId=${job.id}.`;
+  }
+  if (job.state === 'failed' || !job.result) return `The rescan of the subtitles (job ${job.id}) failed: ${job.error ?? 'unknown error'}.`;
+  const r = job.result;
+  const out = [
+    `${r.applied ? 'Applied' : job.apply ? 'Nothing to change' : 'Plan only, nothing changed yet'}: ${r.added} line(s) ${r.applied ? 'added' : 'to add'} where no line held a subtitle, ${r.split} line(s) ${r.applied ? 'split' : 'to split'} where one line held two subtitles.`,
+    `Subtitles on screen: ${r.subtitles.before} in the scan the transcript was read from, ${r.subtitles.now} now; ${r.readNow} read for this call.`,
+  ];
+  const skipped = Object.entries(r.skipped).filter(([, n]) => n > 0);
+  if (skipped.length > 0) out.push(`Left alone: ${skipped.map(([reason, n]) => `${n} ${SKIP_WORDS[reason] ?? reason}`).join('; ')}.`);
+  if (r.perPart.length > 0) out.push(`Per part: ${r.perPart.map((p) => `part ${p.part} +${p.added}${p.split ? ` (${p.split} split)` : ''}`).join(', ')}.`);
+  out.push(`Every change and every subtitle left alone, as JSON: ${r.reportPath}`);
+  if (r.first.length > 0) {
+    out.push(`First ${r.first.length}:`);
+    for (const c of r.first) {
+      const who = c.speakerId ? ` ${c.speakerId} (${c.speakerFrom === 'split-line' ? 'the split line' : 'nearest line'})` : ' (no speaker)';
+      const from = c.splitFrom ? `, split from ${c.splitFrom.id}, which keeps "${c.splitFrom.text}"` : '';
+      const near = [c.before && `before: ${c.before.speakerId ?? '-'} "${c.before.text}"`, c.after && `after: ${c.after.speakerId ?? '-'} "${c.after.text}"`]
+        .filter(Boolean)
+        .join(' | ');
+      out.push(`  ${c.part !== undefined ? `[part ${c.part}] ` : ''}${clock(c.startMs)}–${clock(c.endMs)} ${c.id} ${c.kind}${from}${who}${c.song ? ' song' : ''}: "${c.text}"${near ? ` | ${near}` : ''}`);
+    }
+  }
+  if (!r.applied && r.added + r.split > 0) out.push(`Apply it with rescan_subtitles projectId=${job.projectId} apply=true (it reuses what was read). One undo_edit takes it back.`);
+  if (r.applied) out.push('The new lines are marked unsure (Issues). On a series parent, rebuild_parts then carries them to the parts.');
+  return out.join('\n');
+}

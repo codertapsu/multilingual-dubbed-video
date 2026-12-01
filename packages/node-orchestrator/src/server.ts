@@ -2321,6 +2321,19 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
     },
   );
 
+  // Scan the burned-in subtitles again and add the lines the transcript lacks (Orchestrator.rescanSubtitles):
+  // a job, followed on GET .../lines/rescan-subtitles/:jobId. Without apply it only plans.
+  app.post(
+    '/projects/:id/lines/rescan-subtitles',
+    async (req: FastifyRequest<{ Params: { id: string }; Body: { apply?: boolean } }>, reply) => {
+      try {
+        return reply.status(202).send(await orchestrator.rescanSubtitles(req.params.id, { apply: req.body?.apply === true }));
+      } catch (err) {
+        return sendError(reply, err);
+      }
+    },
+  );
+
   // Make the parts' transcripts again from the series transcript (series/seriesService.ts rebuildParts):
   // `parts` = only these part numbers; a queued part is rebuilt where it waits.
   app.post(

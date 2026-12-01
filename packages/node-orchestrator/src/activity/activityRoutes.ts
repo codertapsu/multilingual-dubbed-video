@@ -77,6 +77,14 @@ export interface ActivityRoutesDeps {
     ): Promise<unknown>;
     /** Lines kept as the original song (mark_song): its changes are undone through it. */
     markSongs?(projectId: string, request: { lineIds: string[]; song: boolean }, opts: { summary?: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf?: string }): Promise<unknown>;
+    /** A range's lines back exactly as they were (an undo of a change that added or removed lines). */
+    restoreSourceRange?(
+      projectId: string,
+      fromMs: number,
+      toMs: number,
+      segments: TranscriptSegment[],
+      opts: { summary: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf?: string; precondition?: (current: readonly TranscriptSegment[]) => void },
+    ): Promise<unknown>;
   };
   /** The projects folder is moving: no project file is written meanwhile. */
   projectsMoving?: () => boolean;
@@ -357,6 +365,17 @@ export async function registerActivityRoutes(app: FastifyInstance, deps: Activit
       ...(deps.orchestrator.markSongs
         ? { markSongs: (projectId: string, request: { lineIds: string[]; song: boolean }, opts: { summary: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf: string }) => deps.orchestrator.markSongs!(projectId, request, opts) }
         : {}),
+          ...(deps.orchestrator.restoreSourceRange
+            ? {
+                restoreSourceRange: (
+                  projectId: string,
+                  fromMs: number,
+                  toMs: number,
+                  segments: TranscriptSegment[],
+                  opts: { summary: string; summaryKey?: string; summaryParams?: Record<string, string | number>; undoOf: string; precondition: (current: readonly TranscriptSegment[]) => void },
+                ) => deps.orchestrator.restoreSourceRange!(projectId, fromMs, toMs, segments, opts),
+              }
+            : {}),
         },
         id,
         entryId,

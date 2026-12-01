@@ -39,11 +39,13 @@ import { registerPictureTools } from './pictureTools.js';
 import {
   renderProjectJobs,
   renderRetranscribeJob,
+  renderSubtitleRescanJob,
   renderRetranscribed,
   speakerJobSentence,
   type ProjectJobLite,
   type RetranscribeAnswer,
   type RetranscribeJobLite,
+  type SubtitleRescanJobLite,
   type SpeakerJobLite,
 } from './lineJobs.js';
 import {
@@ -2563,6 +2565,35 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         void progress(ctx, job.done, job.windows, `Re-transcribing: ${job.done}/${job.windows} windows`);
       }
       return text(renderRetranscribeJob(job));
+    }),
+  );
+
+  server.registerTool(
+    'rescan_subtitles',
+    {
+      title: 'Add the subtitles a transcript lacks',
+      description:
+        "Scan the video's burned-in subtitles again by today's rules and add only the lines the transcript lacks, keeping every line and what was done to it (speakers, cleaned text, inserted lines, song marks, locks). Since 0.28.0 two subtitles shown in the same place one after the other are told apart; before, about one subtitle in ten of a series hid inside the one before it, read as that one or as nothing. For a transcript read from (or checked against) the burned-in subtitles. On a series, run it on the parent, then rebuild_parts (force for parts already dubbed). Without apply it only plans, keeping its scan and reads so the apply after it is quick. The plan is written as JSON either way (every change with its id, part, time, text, speaker and neighbours; every subtitle left alone and why). A subtitle no line holds becomes a line with the nearest line's speaker, a song between two sung lines. A line that held two subtitles keeps its own text and speaker on the part it was read from, trimmed to it; the other part becomes a line with that speaker. New lines are marked unsure (they show in Issues). Locked lines, songs, and lines whose text matches neither part are never changed (reported). One undo_edit takes the apply back. A job: this tool follows it for waitSeconds, then rescan_subtitles with jobId follows it further.",
+      inputSchema: z.object({
+        projectId: z.string(),
+        apply: z.boolean().default(false).describe('Change the lines (false: only the plan and its report).'),
+        jobId: z.string().optional().describe('Follow a rescan started earlier (the id from its first answer) instead of starting one.'),
+        waitSeconds: z.number().min(0).max(600).default(50).describe('How long to follow the job before answering.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    guarded(async ({ projectId, apply, jobId, waitSeconds }, ctx) => {
+      const signal = ctx.mcpReq.signal;
+      const id = encodeURIComponent(projectId);
+      const readJob = (jid: string) => api.get<SubtitleRescanJobLite>(`/projects/${id}/lines/rescan-subtitles/${encodeURIComponent(jid)}`, { signal });
+      let job = jobId ? await readJob(jobId) : (await api.post<{ job: SubtitleRescanJobLite }>(`/projects/${id}/lines/rescan-subtitles`, { apply }, { signal })).job;
+      const deadline = Date.now() + waitSeconds * 1000;
+      while (job.state === 'running' && Date.now() < deadline && !signal.aborted) {
+        await sleep(pollMs, signal);
+        job = await readJob(job.id);
+        void progress(ctx, job.percent ?? 0, 100, `Rescanning the subtitles: ${job.stage ?? 'starting'} ${job.percent ?? 0}%`);
+      }
+      return text(renderSubtitleRescanJob(job));
     }),
   );
 

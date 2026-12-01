@@ -266,6 +266,13 @@ const FALLBACK_PROFILE: SystemProfile = {
 
 /** How long to wait before retrying a dispatch blocked by a booting worker. */
 const QUEUE_RETRY_MS = 2000;
+/**
+ * How often the queue looks again by itself while dubs wait. Its gates that
+ * change on their own (memory, the processor's load) wake nothing: a
+ * re-render held at a moment of short memory waited 70 minutes after memory
+ * freed up, labelled "no-slot" (claude-dubber, 2026-12-01, finding #15).
+ */
+export const QUEUE_RECHECK_MS = 30_000;
 
 /**
  * A speaker detection job outside a run (the editor's Detect, MCP
@@ -436,6 +443,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
   private capacityPromise: Promise<CapacityRecommendation> | undefined;
   /** Pending re-pump for a transient dispatch failure (worker still booting). */
   private queueRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The periodic look at the queue ({@link startQueueRecheck}). */
+  private queueRecheckTimer: ReturnType<typeof setInterval> | undefined;
   /** In-flight editor actions per owner id, so the LAST one frees the lane. */
   /** Speaker detection jobs outside runs (startSpeakerDetection), by project. */
   private readonly speakerJobs = new Map<string, SpeakerJob>();
@@ -3124,11 +3133,29 @@ export class LocalJobOrchestrator implements JobOrchestrator {
     this.queueRetryTimer.unref?.();
   }
 
-  /** Stop the pending queue-retry timer (call on shutdown). */
+  /**
+   * Look at the queue again every `everyMs` while dubs wait ({@link
+   * QUEUE_RECHECK_MS}). Cheap when nothing waits; stopped by
+   * {@link stopScheduler}.
+   */
+  startQueueRecheck(everyMs = QUEUE_RECHECK_MS): void {
+    if (this.queueRecheckTimer) return;
+    this.queueRecheckTimer = setInterval(() => {
+      if (this.queue.length > 0) void this.pump();
+    }, everyMs);
+    // Never hold the process open just for a look at the queue.
+    this.queueRecheckTimer.unref?.();
+  }
+
+  /** Stop the pending queue-retry timer and the periodic look (call on shutdown). */
   stopScheduler(): void {
     if (this.queueRetryTimer) {
       clearTimeout(this.queueRetryTimer);
       this.queueRetryTimer = undefined;
+    }
+    if (this.queueRecheckTimer) {
+      clearInterval(this.queueRecheckTimer);
+      this.queueRecheckTimer = undefined;
     }
   }
 
@@ -3333,6 +3360,9 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       shareGpu: this.shareGpu,
       ...(externalHeavyOwner ? { externalHeavyOwner } : {}),
     });
+    // A dub the rule would start now and nothing started: it waited on what
+    // changed by itself (memory freed up). Look again now (finding #15).
+    if (this.queue.some((id) => !held.has(id))) void this.pump();
     // Who has the graphics card, and who waits for it, oldest first.
     const laneOwner = this.deps.engines?.heavyLaneOwner();
     const waiting = new Map<string, number>();
@@ -3387,7 +3417,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
         name: names.get(projectId) ?? projectId,
         position: i + 1,
         reason: held.get(projectId)?.reason ?? 'no-slot',
-        message: held.get(projectId)?.message ?? 'Waiting for a free slot.',
+        // Not held by the rule: it starts now (the look below).
+        message: held.get(projectId)?.message ?? 'Starting now.',
         ...(held.get(projectId)?.heldBy ? { heldBy: held.get(projectId)!.heldBy! } : {}),
       })),
     };
@@ -3413,7 +3444,12 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       );
     }
     const head = this.queue[0];
-    if (head === projectId) return { position: 1 };
+    if (head === projectId) {
+      // First already: look again all the same. It may wait on what changed
+      // by itself, and returning here left the re-render of #15 where it was.
+      void this.pump();
+      return { position: 1 };
+    }
     const project = await this.deps.store.getProject(projectId);
     const headProject = head ? await this.deps.store.getProject(head).catch(() => undefined) : undefined;
     const headAt = headProject?.queue?.queuedAt ?? project.queue?.queuedAt ?? new Date().toISOString();

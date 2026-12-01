@@ -739,6 +739,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       checkReadiness: async (project, fromStep) =>
         startModelDownloads(await checkProviderReadiness(project, readinessDeps(), fromStep)),
     });
+  // The queue looks again by itself while dubs wait: memory and the
+  // processor's load free up with no event to wake it (finding #15).
+  orchestrator.startQueueRecheck();
 
   // Every ffmpeg run of the in-process media worker within its share of the
   // processor: an uncapped render beside TranslateGemma 27B, partly on the
@@ -809,6 +812,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
     clearInterval(gateTimer);
     health.stop();
     stallWatch.stop();
+    orchestrator.stopScheduler();
   });
 
   // What downloads do while a dub runs, here: the user's choice and what it

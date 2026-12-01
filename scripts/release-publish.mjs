@@ -74,7 +74,7 @@ export function bridgeBody(tag, releaseRepo) {
  */
 async function publishBridge({ token, tag, latestJsonUrl }) {
   const api = `https://api.github.com/repos/${SOURCE_REPO}`;
-  const latest = await (await fetch(latestJsonUrl)).text();
+  const latest = await (await globalThis.fetch(latestJsonUrl)).text();
   JSON.parse(latest); // never bridge a broken file
   // The build commit: the local tag when there is one (main may have moved on), else HEAD.
   let commit;

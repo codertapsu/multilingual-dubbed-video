@@ -32,6 +32,23 @@ export interface PipelineStepState {
   error?: string;
   /** Where a long step is inside itself ("Detecting speakers 12/60"); cleared when it ends. */
   detail?: StepDetail;
+  /**
+   * How long this stretch of the step (since `startedAt`) waited for its turn
+   * on the graphics card (ms). Not its work: what a step takes is learned
+   * without it (node-orchestrator activity/eta.ts).
+   */
+  waitedMs?: number;
+  /**
+   * The progress a paused earlier stretch of the step had left when this one
+   * started (0..100): this stretch did the rest.
+   */
+  resumedAtPercent?: number;
+  /**
+   * How long the step's last stretch worked (ms), set when it completed: its
+   * time, waits left out. Kept when a later run skips the step as done (that
+   * moves `finishedAt`): a re-render skips every step before the mix.
+   */
+  workedMs?: number;
 }
 
 /** Overall status of the pipeline run. */

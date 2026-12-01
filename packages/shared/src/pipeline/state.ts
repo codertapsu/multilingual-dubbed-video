@@ -66,7 +66,7 @@ export function normalizePipelineState(state: PipelineState): PipelineState {
 
 /** Fields of a step that callers may patch alongside a status change. */
 export type StepPatch = Partial<
-  Pick<PipelineStepState, 'progressPercent' | 'startedAt' | 'finishedAt' | 'error' | 'detail'>
+  Pick<PipelineStepState, 'progressPercent' | 'startedAt' | 'finishedAt' | 'error' | 'detail' | 'waitedMs' | 'resumedAtPercent'>
 >;
 
 /**
@@ -193,11 +193,23 @@ export function setStepStatus(
       delete next.detail;
     }
 
+    // The stretch since `startedAt`: its waits for the card, and where it took up a paused step.
+    if (patch?.waitedMs !== undefined) next.waitedMs = patch.waitedMs;
+    if (patch?.resumedAtPercent !== undefined) next.resumedAtPercent = patch.resumedAtPercent;
+    // What it worked, kept past a later skip (which moves `finishedAt`).
+    if (status === 'completed' && next.startedAt && next.finishedAt) {
+      const worked = Date.parse(next.finishedAt) - Date.parse(next.startedAt) - Math.max(0, next.waitedMs ?? 0);
+      if (Number.isFinite(worked) && worked >= 0) next.workedMs = worked;
+    }
+
     // Reset transient fields when going back to pending.
     if (status === 'pending') {
       next.startedAt = patch?.startedAt;
       next.finishedAt = patch?.finishedAt;
       next.error = patch?.error;
+      if (patch?.waitedMs === undefined) delete next.waitedMs;
+      if (patch?.resumedAtPercent === undefined) delete next.resumedAtPercent;
+      delete next.workedMs;
     }
 
     return next;
@@ -232,7 +244,8 @@ export function pausePipelineState(state: PipelineState, now: string = new Date(
   if (pausedStep === undefined) return state;
   const steps: PipelineStepState[] = state.steps.map((step) => {
     if (step.status !== 'running') return { ...step };
-    const { startedAt: _startedAt, finishedAt: _finishedAt, error: _error, ...rest } = step;
+    // Its stretch ends here (the next one has its own start, waits and starting point).
+    const { startedAt: _startedAt, finishedAt: _finishedAt, error: _error, waitedMs: _waited, resumedAtPercent: _resumedAt, ...rest } = step;
     return { ...rest, status: 'pending' };
   });
   return {

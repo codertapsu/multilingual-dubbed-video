@@ -234,6 +234,26 @@ describe('pausePipelineState / resumePipelineState', () => {
     expect(paused.steps.filter((s) => s.status === 'completed').map((s) => s.id)).toEqual(['probe-video', 'extract-audio', 'stt']);
   });
 
+  it("keeps a stretch's waits for the card and its starting point until the stretch ends (finding #19)", () => {
+    let state = setStepStatus(midTranslation(), 'translation', 'running', { progressPercent: 50, waitedMs: 120_000, resumedAtPercent: 20 }, FIXED);
+    // Progress writes leave them; the step's end keeps them, for what the step is learned to take.
+    state = setStepStatus(state, 'translation', 'running', { progressPercent: 60 }, FIXED);
+    const completed = setStepStatus(state, 'translation', 'completed', undefined, LATER);
+    // Five minutes, two of them waiting: it worked three.
+    expect(completed.steps.find((s) => s.id === 'translation')).toMatchObject({ waitedMs: 120_000, resumedAtPercent: 20, workedMs: 180_000 });
+    // A later run skips it as done: its finish moves, what it worked stays; put back to pending, it goes.
+    const skipped = setStepStatus(completed, 'translation', 'skipped', undefined, '2026-01-05T00:00:00.000Z').steps.find((s) => s.id === 'translation')!;
+    expect(skipped).toMatchObject({ finishedAt: '2026-01-05T00:00:00.000Z', workedMs: 180_000 });
+    expect(setStepStatus(completed, 'translation', 'pending', undefined, LATER).steps.find((s) => s.id === 'translation')).not.toHaveProperty('workedMs');
+    // A pause ends the stretch, and so does a step put back to pending.
+    const paused = pausePipelineState(state, LATER).steps.find((s) => s.id === 'translation')!;
+    expect(paused).not.toHaveProperty('waitedMs');
+    expect(paused).not.toHaveProperty('resumedAtPercent');
+    const reset = setStepStatus(state, 'translation', 'pending', undefined, LATER).steps.find((s) => s.id === 'translation')!;
+    expect(reset).not.toHaveProperty('waitedMs');
+    expect(reset).not.toHaveProperty('resumedAtPercent');
+  });
+
   it('pauses at the next step when the run stopped between steps', () => {
     const between = setStepStatus(midTranslation(), 'translation', 'completed', undefined, FIXED);
     const paused = pausePipelineState(between, LATER);

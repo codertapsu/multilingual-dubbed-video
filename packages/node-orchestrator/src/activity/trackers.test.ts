@@ -131,6 +131,70 @@ describe('dub runs as activity', () => {
     expect(runs.etaOf('p4')).toBe(57 * 60);
   });
 
+  // A part at `step`, `percent` into it: the overall percent counts each step as a ninth.
+  const STEP_IDS = ['probe-video', 'extract-audio', 'stt', 'translation', 'refine', 'tts', 'alignment', 'audio-mix', 'render'] as const;
+  const partAt = (step: (typeof STEP_IDS)[number], percent: number, waiting = false): PipelineEvent => {
+    const at = STEP_IDS.indexOf(step);
+    return state({
+      status: 'running',
+      currentStep: step,
+      progressPercent: ((at + percent / 100) / 9) * 100,
+      steps: STEP_IDS.map((id, i) => ({
+        id,
+        label: id,
+        status: i < at ? 'completed' : i === at ? 'running' : 'pending',
+        progressPercent: i < at ? 100 : i === at ? percent : 0,
+        ...(i === at && waiting ? { detail: { key: 'step-detail.gpu-wait-dub', params: { name: 'Tây Du Ký 2' }, text: 'Waiting for the graphics card' } } : {}),
+      })),
+    });
+  };
+  // What the series' parts took per minute of video: an hour to translate an hour of video, 40 min for the steps after it.
+  const TDK_PACE = { translation: 60, refine: 10, tts: 20, alignment: 2, 'audio-mix': 3, render: 5 };
+
+  it("works the time left out step by step once the series' parts say what each step takes (Tây Du Ký 1, finding #19)", () => {
+    const reg = new ActivityRegistry();
+    let now = 1_000_000;
+    const runs = new DubRunTracker(reg, () => now);
+    runs.scheduled({ id: 'p5', name: 'Tây Du Ký 1' }, { queued: false });
+    // 45 % of the translation is 38 % of the run.
+    runs.onEvent('p5', partAt('translation', 0));
+    now += 20 * 60_000;
+    runs.onEvent('p5', partAt('translation', 20));
+    // Half an hour at the door of the card, then its turn again: not work.
+    runs.onEvent('p5', partAt('translation', 20, true));
+    now += 30 * 60_000;
+    runs.onEvent('p5', partAt('translation', 20));
+    now += 25 * 60_000;
+    runs.onEvent('p5', partAt('translation', 45));
+    // By the whole run's pace: 5 points of 100 in 45 min of work, 9 h 18 min left.
+    expect(runs.etaOf('p5')).toBe(33_480);
+    runs.setTypicalPace('p5', TDK_PACE, 60);
+    // 45 points of the translation in 45 min of work: 55 min of it left, then 40 min.
+    expect(runs.etaOf('p5')).toBe(95 * 60);
+    // Into the next step: its pace is the typical one until it moves 3 points.
+    now += 55 * 60_000;
+    runs.onEvent('p5', partAt('refine', 0));
+    expect(runs.etaOf('p5')).toBe(40 * 60);
+    // A run not followed (or over) learns nothing.
+    runs.setTypicalPace('nope', { render: 1 }, 1);
+  });
+
+  it("leaves out of a step's own pace the progress it reads back when taken up after a pause", () => {
+    const reg = new ActivityRegistry();
+    let now = 1_000_000;
+    const runs = new DubRunTracker(reg, () => now);
+    runs.scheduled({ id: 'p6', name: 'Tây Du Ký 3' }, { queued: false });
+    runs.setTypicalPace('p6', TDK_PACE, 60);
+    // The step starts at 0 and reads its saved 9 % back a second later: a point of the run, under the run's own rule.
+    runs.onEvent('p6', partAt('translation', 0));
+    now += 1000;
+    runs.onEvent('p6', partAt('translation', 9));
+    now += 10 * 60_000;
+    runs.onEvent('p6', partAt('translation', 19));
+    // 10 points in 10 min: 81 min of it left, then 40 min (counted from 0, 19 points made it 43 min).
+    expect(runs.etaOf('p6')).toBe(121 * 60);
+  });
+
   it('gives the time left from the run\'s own pace, and every text as a phrase the app translates', () => {
     const reg = new ActivityRegistry();
     let now = 1_000_000;

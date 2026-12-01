@@ -15,10 +15,10 @@
  * who had started it: the 48 parts of the production were queued by an agent
  * (claude-dubber report, 2026-11-23, R3).
  */
-import { pipelineStepLabel, type ActivityInitiator, type PipelineStepId, type Project, type QueueReason } from '@videodubber/shared';
+import { pipelineStepLabel, type ActivityInitiator, type PipelineState, type PipelineStepId, type Project, type QueueReason } from '@videodubber/shared';
 
 import type { PipelineEvent } from '../events.js';
-import { runEtaSeconds } from './eta.js';
+import { runEtaSeconds, stepEtaSeconds, type StepPace } from './eta.js';
 import { activity, said, type ActivityHandle, type ActivityRegistry, type ActivityText } from './registry.js';
 
 export const DUB_RUN_KINDS: readonly string[] = ['dub.run', 'dub.render'];
@@ -35,6 +35,15 @@ export const DUB_RUN_KINDS: readonly string[] = ['dub.run', 'dub.render'];
  */
 const RESTORED_MIN_POINTS = 2;
 const RESTORED_POINTS_PER_SEC = 1;
+
+/**
+ * A step's own progress this fast is restored or reused, not made: a paused
+ * translation reads its saved batches back at once (0 to 45 % in a second),
+ * a re-dub takes its unchanged voices from the cache a request at a time.
+ * The step's own pace starts after it. A step that moves a point a second
+ * takes under two minutes: its typical time serves.
+ */
+const STEP_RESTORED_POINTS_PER_SEC = 1;
 
 /**
  * A step waiting for the graphics card says so in its detail (runner
@@ -65,6 +74,18 @@ interface Run {
   waitedMs?: number;
   /** The time left last estimated (s), for the queue view. */
   eta?: number;
+  /** The running step when first seen working, and its progress then: its own pace. */
+  stepSince?: { id: PipelineStepId; atMs: number; percent: number };
+  /** Time spent waiting for the card since `stepSince` (ms). */
+  stepWaitedMs?: number;
+  /** The running step's progress as last seen, and when it last changed (ms). */
+  stepPercent?: number;
+  stepPercentAtMs?: number;
+  /** The steps as the last state said. */
+  steps?: PipelineState['steps'];
+  endsAfter?: PipelineStepId;
+  /** What each step takes here, per minute of this run's video (setTypicalPace). */
+  typical?: { pace: StepPace; videoMinutes: number };
   /** Queued again after a restart, its asker not known yet (see {@link DubRunTracker.adoptRestored}). */
   needsInitiator?: boolean;
   /** The queue's reason it waits, as last said ({@link DubRunTracker.waiting}). */
@@ -197,10 +218,20 @@ export class DubRunTracker {
     const step = p.currentStep ? pipelineStepLabel(p.currentStep) : undefined;
     const percent = Number.isFinite(p.progressPercent) ? Math.round(p.progressPercent) : null;
     const now = this.now();
+    // The running step's own progress, for the time left step by step (eta.ts stepEtaSeconds).
+    const runningStep = p.steps.find((s) => s.status === 'running' && s.id === p.currentStep);
+    const stepStart = (): void => {
+      run.stepSince = runningStep ? { id: runningStep.id, atMs: now, percent: runningStep.progressPercent } : undefined;
+      // A wait already under way counts for this step only from now.
+      run.stepWaitedMs = run.waitingSince !== undefined ? -(now - run.waitingSince) : 0;
+      run.stepPercent = runningStep?.progressPercent;
+      run.stepPercentAtMs = now;
+    };
     const restart = (): void => {
       run.since = { atMs: now, percent: percent! };
       run.waitedMs = 0;
       if (run.waitingSince !== undefined) run.waitingSince = now;
+      stepStart();
     };
     if (!run.since && percent !== null) restart();
     else if (run.since && percent !== null && run.percent !== null && run.percentAtMs !== undefined) {
@@ -208,10 +239,22 @@ export class DubRunTracker {
       const seconds = Math.max(0.001, (now - run.percentAtMs) / 1000);
       if (jump >= RESTORED_MIN_POINTS && jump / seconds >= RESTORED_POINTS_PER_SEC) restart();
     }
+    if (runningStep && run.stepSince?.id !== runningStep.id) stepStart();
+    else if (runningStep && run.stepPercent !== undefined && run.stepPercentAtMs !== undefined && runningStep.progressPercent > run.stepPercent) {
+      const seconds = Math.max(0.001, (now - run.stepPercentAtMs) / 1000);
+      if ((runningStep.progressPercent - run.stepPercent) / seconds >= STEP_RESTORED_POINTS_PER_SEC) stepStart();
+    }
+    if (runningStep && runningStep.progressPercent !== run.stepPercent) {
+      run.stepPercent = runningStep.progressPercent;
+      run.stepPercentAtMs = now;
+    }
+    run.steps = p.steps;
+    run.endsAfter = p.endsAfter;
     const waiting = waitingForCard(p);
     if (waiting && run.waitingSince === undefined) run.waitingSince = now;
     else if (!waiting && run.waitingSince !== undefined) {
       run.waitedMs = (run.waitedMs ?? 0) + (now - run.waitingSince);
+      run.stepWaitedMs = (run.stepWaitedMs ?? 0) + (now - run.waitingSince);
       run.waitingSince = undefined;
     }
     const eta = this.timeLeft(run, percent, now);
@@ -237,10 +280,36 @@ export class DubRunTracker {
     return run ? this.timeLeft(run, run.percent, this.now()) : undefined;
   }
 
-  /** The time left from the run's own working pace: its waits for the card left out, none while it waits. */
+  /**
+   * The time left from the run's own working pace: its waits for the card
+   * left out, none while it waits. Step by step where the series' finished
+   * parts say what each step takes here ({@link setTypicalPace}); from the
+   * whole run's pace otherwise.
+   */
   private timeLeft(run: Run, percent: number | null, now: number): number | undefined {
     if (percent === null || !run.since || run.waitingSince !== undefined) return undefined;
+    if (run.typical && run.steps) {
+      const bySteps = stepEtaSeconds({
+        steps: run.steps,
+        ...(run.endsAfter ? { endsAfter: run.endsAfter } : {}),
+        ...(run.stepSince ? { stepSince: { ...run.stepSince, atMs: run.stepSince.atMs + (run.stepWaitedMs ?? 0) } } : {}),
+        nowMs: now,
+        pace: run.typical.pace,
+        videoMinutes: run.typical.videoMinutes,
+      });
+      if (bySteps !== undefined) return bySteps;
+    }
     return runEtaSeconds(run.since, percent, now - (run.waitedMs ?? 0));
+  }
+
+  /**
+   * What each step takes on this computer for a run's video, learned from its
+   * series' finished parts (Orchestrator.learnStepPace): its time left is then
+   * worked out step by step (finding #19). Ignored for a run not being followed.
+   */
+  setTypicalPace(projectId: string, pace: StepPace, videoMinutes: number): void {
+    const run = this.runs.get(projectId);
+    if (run) run.typical = { pace, videoMinutes };
   }
 
   /**

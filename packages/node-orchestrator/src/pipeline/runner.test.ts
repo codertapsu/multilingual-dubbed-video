@@ -1742,6 +1742,9 @@ describe('PipelineRunner — pausing and continuing', () => {
     const done = await store.getPipeline(project.id);
     expect(done.status).toBe('completed');
     expect(done.pausedAt).toBeUndefined();
+    // Its last stretch did the rest of the step: what the step takes is learned from that (finding #19).
+    expect(done.steps.find((x) => x.id === 'translation')!.resumedAtPercent).toBe(step.progressPercent);
+    expect(done.steps.find((x) => x.id === 'tts')!.resumedAtPercent).toBeUndefined();
     const doc = JSON.parse(await fsp.readFile(paths.translatedJson, 'utf8')) as { segments: TranscriptSegment[] };
     expect(doc.segments.map((x) => x.translatedText)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `[vi] line ${n}`));
     // The checkpoint served: a later re-translation starts fresh.

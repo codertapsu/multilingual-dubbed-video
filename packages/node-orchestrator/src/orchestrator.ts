@@ -101,6 +101,7 @@ import {
 import { refreshTranscriptWarnings } from './pipeline/transcriptWarnings.js';
 import { runAsScheduler } from './activity/context.js';
 import { dubRuns } from './activity/dubRuns.js';
+import { learnedPace } from './activity/eta.js';
 import { measureClip, type ClipTiming } from './alignment/clipSpeech.js';
 import {
   rateForGroup,
@@ -3829,12 +3830,56 @@ export class LocalJobOrchestrator implements JobOrchestrator {
    * starts is attributed to this project — a concurrent run or an editor action
    * then gets ENGINE_BUSY instead of unloading this run's engine mid-request.
    */
+  /**
+   * What each step takes on this computer, learned from the series' other
+   * parts, so a part's time left is worked out step by step (activity/eta.ts).
+   * Its overall percent counts each of the nine steps as a ninth: drawn over
+   * the whole run, the pace of its translation (most of the work) was taken
+   * for every step to come (claude-dubber, 2026-12-01, finding #19). Off the
+   * run's path; a part with nothing to learn from keeps the whole-run pace.
+   */
+  private async learnStepPace(project: Project): Promise<void> {
+    if (project.series?.role !== 'part') return;
+    const minutes = (p: Project): number | undefined => {
+      const ms = p.sourceRange ? p.sourceRange.endMs - p.sourceRange.startMs : p.mediaInfo?.durationMs;
+      return ms !== undefined && ms > 0 ? ms / 60_000 : undefined;
+    };
+    const own = minutes(project);
+    if (own === undefined) return;
+    try {
+      const parent = await this.deps.store.getProject(project.series.parentId);
+      const ids = parent.series?.role === 'parent' ? (parent.series.partIds ?? []).filter((id) => id !== project.id) : [];
+      const runs: { at: string; steps: PipelineState['steps']; videoMinutes: number }[] = [];
+      // A few at a time: the user's projects live on a hard disk.
+      for (let i = 0; i < ids.length; i += 4) {
+        const read = await Promise.all(
+          ids.slice(i, i + 4).map(async (id) => {
+            try {
+              const [part, pipeline] = await Promise.all([this.deps.store.getProject(id), this.deps.store.getPipeline(id)]);
+              const m = minutes(part);
+              return m === undefined ? undefined : { at: pipeline.updatedAt, steps: pipeline.steps, videoMinutes: m };
+            } catch {
+              return undefined;
+            }
+          }),
+        );
+        for (const r of read) if (r) runs.push(r);
+      }
+      runs.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+      const pace = learnedPace(runs);
+      if (Object.keys(pace).length > 0) dubRuns.setTypicalPace(project.id, pace, own);
+    } catch {
+      // The parent is gone or unreadable: the whole-run pace stands.
+    }
+  }
+
   private startRun(project: Project, retryFromStep: PipelineStepId | undefined): void {
     const controller = new AbortController();
     const { runner, bus } = this.runnerDeps(project.id, { gpuBreak: (at) => this.gpuBreak(project, at) });
     this.runSeq += 1;
     this.runOrder.set(project.id, this.runSeq);
     if (project.series?.role === 'part') this.runSeries.set(project.id, project.series);
+    void this.learnStepPace(project);
 
     // Past its last heavy step the run only mixes and renders: hand the heavy
     // lane to the next queued dub instead of holding it to the end (see

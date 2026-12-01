@@ -342,8 +342,20 @@ export function planSubtitleMerge(input: SubtitleMergeInput): SubtitleMergePlan 
       return true;
     });
     if (adding.length === 0) continue;
+    // The line on its own subtitle: its start kept on the first part, its end at
+    // that subtitle's. A line whose time does not fit its subtitle (moved onto
+    // the speech: 猴哥师弟 started 100 ms after its subtitle ended, Tây Du Ký
+    // 4:22:53) cannot say which part is whose: left alone, reported.
     const first = split.parts[0] === kept.i;
-    trimmed.set(line, { startMs: first ? line.startMs : kept.span.startMs, endMs: kept.span.endMs });
+    const keptSpan = {
+      startMs: first ? line.startMs : Math.max(line.startMs, kept.span.startMs),
+      endMs: Math.min(line.endMs, kept.span.endMs),
+    };
+    if (keptSpan.endMs - keptSpan.startMs < MIN_LINE_MS) {
+      skip('unsure', split.old, { lineId: line.id, text: line.sourceText });
+      continue;
+    }
+    trimmed.set(line, keptSpan);
     for (const p of adding) {
       made.push({
         line: {
@@ -421,7 +433,44 @@ export function planSubtitleMerge(input: SubtitleMergeInput): SubtitleMergePlan 
     around.splice(firstStartingFrom(around, line.startMs), 0, line);
   }
 
-  if (made.length === 0) return { lines: input.lines.map((l) => ({ ...l })), changes: [], skipped };
+  // Every made line between the lines around it once merged, in time order.
+  // One a neighbour already says is a repeat: the new scan can cut where the
+  // old one did not, and a part then reaches into a subtitle a line holds
+  // already (是渡人还是戏人, Tây Du Ký 0:25; 17 of its 1,788 changes). One that
+  // reaches into its neighbour is trimmed to fit (受了因果, 200 ms into 若他不离),
+  // and dropped when less than MIN_LINE_MS is left. Nothing made may overlap:
+  // the write refuses the whole merge on one overlap.
+  const dropped = new Set<(typeof made)[number]>();
+  const arrangement = settled();
+  for (const m of [...made].sort((a, b) => byStart(a.line, b.line))) {
+    const k = arrangement.indexOf(m.line);
+    const prev = arrangement[k - 1];
+    const next = arrangement[k + 1];
+    const drop = (reason: MergeSkipReason): void => {
+      dropped.add(m);
+      arrangement.splice(k, 1);
+      skip(reason, { startMs: m.change.startMs, endMs: m.change.endMs }, { text: m.line.sourceText, ...(m.from ? { lineId: m.from.id } : {}) });
+    };
+    if ([prev, next].some((n) => n && (sameText(n.sourceText, m.line.sourceText) >= 0.8 || heldIn(m.line.sourceText, n.sourceText) >= HELD_SHARE))) {
+      drop('repeat');
+      continue;
+    }
+    const startMs = Math.max(m.line.startMs, prev?.endMs ?? 0);
+    const endMs = Math.min(m.line.endMs, next?.startMs ?? Number.POSITIVE_INFINITY);
+    if (endMs - startMs < MIN_LINE_MS) {
+      drop('no-room');
+      continue;
+    }
+    m.line.startMs = startMs;
+    m.line.endMs = endMs;
+    m.change.startMs = startMs;
+    m.change.endMs = endMs;
+  }
+  for (let i = made.length - 1; i >= 0; i--) if (dropped.has(made[i]!)) made.splice(i, 1);
+  // A split line none of whose parts came in keeps its own time.
+  for (const l of [...trimmed.keys()]) if (!made.some((m) => m.from === l)) trimmed.delete(l);
+
+  if (made.length === 0) return { lines: input.lines.map((l) => ({ ...l })), changes: [], skipped: skipped.sort(byStart) };
   // Every line once merged: each existing one as it was (trimmed when split), ids in order.
   const merged = settled();
   const order = new Map<TranscriptSegment, number>();

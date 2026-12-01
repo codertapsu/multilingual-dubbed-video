@@ -2197,8 +2197,9 @@ export class LocalJobOrchestrator implements JobOrchestrator {
         reportPath: reportFile,
         first: plan.changes.slice(0, 20),
       };
-      const { first: _first, ...summary } = result;
-      await writeJsonAtomic(reportFile, { at: new Date().toISOString(), projectId, ...summary, changes: plan.changes, skipped: plan.skipped });
+      // The counts by reason as `skipCounts`, every skip itself as `skipped`.
+      const { first: _first, skipped: skipCounts, ...summary } = result;
+      await writeJsonAtomic(reportFile, { at: new Date().toISOString(), projectId, ...summary, skipCounts, changes: plan.changes, skipped: plan.skipped });
       return result;
     });
     void work.then(

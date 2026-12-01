@@ -66,6 +66,14 @@ function firstStartingFrom(sorted: readonly SubtitleSpan[], ms: number): number 
   return lo;
 }
 
+/** Where `item` itself is in `sorted` (by start), -1 when it is not there. */
+function positionOf<T extends SubtitleSpan>(sorted: readonly T[], item: T): number {
+  for (let k = firstStartingFrom(sorted, item.startMs); k < sorted.length && sorted[k]!.startMs === item.startMs; k++) {
+    if (sorted[k] === item) return k;
+  }
+  return -1;
+}
+
 /**
  * The new events to read: those no line holds (4 tenths of their time under
  * a line at most), and the parts of every old event the new rule split. Both
@@ -384,10 +392,17 @@ export function planSubtitleMerge(input: SubtitleMergeInput): SubtitleMergePlan 
   // reaches into its neighbour is trimmed to fit (受了因果, 200 ms into 若他不离),
   // and dropped when less than MIN_LINE_MS is left. Nothing made may overlap:
   // the write refuses the whole merge on one overlap.
+  //
+  // Every look-up below finds its line by time or by a map, never by a walk
+  // of all the lines for each change: Xuyên Không Về Đại Tống's 48,229 lines
+  // and 1,893 changes held the whole backend 1.0 and 1.5 s, the dry run's plan
+  // and the apply's (2026-12-01, the stall profile: findIndex in the changes'
+  // map). Trims keep the arrangement in time order: a line only shrinks
+  // between its neighbours.
   const dropped = new Set<(typeof made)[number]>();
   const arrangement = settled();
   for (const m of [...made].sort((a, b) => byStart(a.line, b.line))) {
-    const k = arrangement.indexOf(m.line);
+    const k = positionOf(arrangement, m.line);
     const prev = arrangement[k - 1];
     const next = arrangement[k + 1];
     const drop = (reason: MergeSkipReason): void => {
@@ -412,7 +427,8 @@ export function planSubtitleMerge(input: SubtitleMergeInput): SubtitleMergePlan 
   }
   for (let i = made.length - 1; i >= 0; i--) if (dropped.has(made[i]!)) made.splice(i, 1);
   // A split line none of whose parts came in keeps its own time.
-  for (const l of [...trimmed.keys()]) if (!made.some((m) => m.from === l)) trimmed.delete(l);
+  const splitFrom = new Set(made.map((m) => m.from));
+  for (const l of [...trimmed.keys()]) if (!splitFrom.has(l)) trimmed.delete(l);
 
   if (made.length === 0) return { lines: input.lines.map((l) => ({ ...l })), changes: [], skipped: skipped.sort(byStart) };
   // Every line once merged: each existing one as it was (trimmed when split), ids in order.
@@ -427,13 +443,20 @@ export function planSubtitleMerge(input: SubtitleMergeInput): SubtitleMergePlan 
     const l = renumbered[k];
     return l ? { id: l.id, startMs: l.startMs, endMs: l.endMs, text: l.sourceText, ...(l.speakerId ? { speakerId: l.speakerId } : {}) } : undefined;
   };
+  // Where each existing line is once merged (a split one is its trimmed copy): the first with its id and words.
+  const lineKey = (l: TranscriptSegment): string => `${l.id}\u0000${l.sourceText}`;
+  const mergedAt = new Map<string, number>();
+  merged.forEach((l, k) => {
+    if (!mergedAt.has(lineKey(l))) mergedAt.set(lineKey(l), k);
+  });
   const changes: MergeChange[] = made
     .map((m) => {
       const k = order.get(m.line)!;
       const before = ref(k - 1);
       const after = ref(k + 1);
       const part = partOf(m.line.startMs);
-      const from = m.from ? renumbered[merged.findIndex((l) => l.id === m.from!.id && l.sourceText === m.from!.sourceText)] : undefined;
+      const at = m.from ? mergedAt.get(lineKey(m.from)) : undefined;
+      const from = at !== undefined ? renumbered[at] : undefined;
       return {
         ...m.change,
         id: renumbered[k]!.id,
@@ -444,11 +467,12 @@ export function planSubtitleMerge(input: SubtitleMergeInput): SubtitleMergePlan 
       };
     })
     .sort(byStart);
-  const touched = [...made.map((m) => m.line), ...[...trimmed.keys()]];
-  return {
-    lines: renumbered,
-    changes,
-    skipped: skipped.sort(byStart),
-    range: { fromMs: Math.min(...touched.map((l) => l.startMs)), toMs: Math.max(...touched.map((l) => l.endMs)) },
-  };
+  // The span the merge touches (a loop: spreading tens of thousands of values into Math.min overflows the stack).
+  let fromMs = Number.POSITIVE_INFINITY;
+  let toMs = Number.NEGATIVE_INFINITY;
+  for (const l of [...made.map((m) => m.line), ...trimmed.keys()]) {
+    fromMs = Math.min(fromMs, l.startMs);
+    toMs = Math.max(toMs, l.endMs);
+  }
+  return { lines: renumbered, changes, skipped: skipped.sort(byStart), range: { fromMs, toMs } };
 }

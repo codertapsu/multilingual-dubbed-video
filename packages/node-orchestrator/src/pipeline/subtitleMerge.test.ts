@@ -315,3 +315,35 @@ describe('a read as a line keeps it', () => {
     expect(cleanSubtitleText('？！')).toBe('');
   });
 });
+
+describe('a merge the size of a long series', () => {
+  it("plans 48,000 lines with 12,000 split subtitles in well under the backend's stall", () => {
+    // Xuyên Không Về Đại Tống: 48,229 lines and 1,893 changes held the whole
+    // backend 1.0 and 1.5 s, the dry run's plan and the apply's (2026-12-01):
+    // each change looked its lines up by walking all of them. That way this
+    // merge took 5.6-6.7 s on the user's PC, against 0.4 s now.
+    const cjk = (i: number, salt: number): string =>
+      String.fromCodePoint(...[7, 13, 31, 57].map((m, j) => 0x4e00 + ((i * m + salt * 101 + j * 977) % 20_000)));
+    const lines: TranscriptSegment[] = [];
+    const oldEvents: { startMs: number; endMs: number }[] = [];
+    const newEvents: { startMs: number; endMs: number }[] = [];
+    const heard = new Map<number, MergeRead>();
+    for (let i = 0; i < 48_000; i++) {
+      const startMs = i * 2000;
+      lines.push(line(`seg_${String(i + 1).padStart(4, '0')}`, startMs, startMs + 1600, cjk(i, 1), { speakerId: 'SPEAKER_00' }));
+      oldEvents.push(ev(startMs, startMs + 1600));
+      if (i % 4 === 0) {
+        newEvents.push(ev(startMs, startMs + 700));
+        heard.set(newEvents.length - 1, read(cjk(i, 1)));
+        newEvents.push(ev(startMs + 900, startMs + 1600));
+        heard.set(newEvents.length - 1, read(cjk(i, 2)));
+      } else newEvents.push(ev(startMs, startMs + 1600));
+    }
+    const started = performance.now();
+    const plan = planSubtitleMerge({ lines, oldEvents, newEvents, reads: heard, sourceLanguage: 'zh' });
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(plan.changes).toHaveLength(12_000);
+    expect(plan.lines).toHaveLength(60_000);
+    expect(plan.changes[0]).toMatchObject({ kind: 'split', splitFrom: { id: 'seg_0001', newId: 'seg_0001' } });
+  });
+});

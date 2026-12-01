@@ -438,7 +438,11 @@ each main speaker a voice of their gender and lets the minor speakers (a few
 lines each) share a small pool of built-in voices: 3 to 6 per gender, by how
 many minor speakers there are, or the number you set in **Voices for minor
 speakers**. Two minor speakers who answer each other get different voices
-where possible. Your cloned voices are never shared out to the crowd, and a
+where possible. A series, cast on the series itself, shares further: two
+speakers who are never in the same part can share a voice unheard, so its
+minor speakers share every built-in voice of their gender, the main
+characters' too, and speakers heard in the same part get different ones where
+possible. The notes name the parts where two of them still share one. Your cloned voices are never shared out to the crowd, and a
 built-in voice that sounds like one of your clones is left out of the pool.
 Speakers whose gender is unknown are listed with how long they speak and their
 longest lines, so you can listen and choose. You see the choice before anything

@@ -123,6 +123,16 @@ export function describeCastNote(note: string, instant: Translate): string {
     const p = { speakers: speakerNumbers(m[2]!) };
     return isFemale(m[1]!) ? instant('editor.cast-note.reused-female', p) : instant('editor.cast-note.reused-male', p);
   }
+  // A series (finding #12): every built-in voice, kept apart by part.
+  if ((m = /^(male|female): a series in (\d+) parts, so the minor speakers share every built-in voice \((\d+) used\)/i.exec(n))) {
+    const p = { parts: Number(m[2]), k: Number(m[3]) };
+    return isFemale(m[1]!) ? instant('editor.cast-note.by-parts-female', p) : instant('editor.cast-note.by-parts-male', p);
+  }
+  if ((m = /^(male|female): in (\d+) part\(s\) two speakers heard there still share a voice: (.+)$/i.exec(n))) {
+    const parts = [...m[3]!.matchAll(/\bpart (\d+) \(/g)].map((x) => x[1]!);
+    const p = { n: Number(m[2]), parts: parts.join(', ') + (/; \d+ more\./.test(m[3]!) ? ', …' : '') };
+    return isFemale(m[1]!) ? instant('editor.cast-note.part-clash-female', p) : instant('editor.cast-note.part-clash-male', p);
+  }
   if ((m = /^(male|female): no built-in voice is free for (\d+) minor speaker\(s\)/i.exec(n))) {
     const p = { n: Number(m[2]) };
     return isFemale(m[1]!) ? instant('editor.cast-note.no-pool-female', p) : instant('editor.cast-note.no-pool-male', p);

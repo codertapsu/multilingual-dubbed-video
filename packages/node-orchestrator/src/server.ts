@@ -169,7 +169,7 @@ import {
   type CastResult,
   type VoiceMeasure,
 } from './voices/speakerCast.js';
-import { dialogueAdjacency } from './voices/casting.js';
+import { dialogueAdjacency, seriesPresence } from './voices/casting.js';
 import { castGroups, expandCast, groupGender } from './voices/castGroups.js';
 import { registerSongRoutes } from './songs/songRoutes.js';
 import { openSuggestions, readSongSuggestions, songSuggestionsPath } from './songs/songSuggestions.js';
@@ -3791,11 +3791,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
         // Who answers whom, between characters; a swap may name any of a character's ids.
         const byCharacter = voiced.map((l) => (l.speakerId && leadOf.has(l.speakerId) ? { ...l, speakerId: leadOf.get(l.speakerId)! } : l));
         const swaps = body.swaps?.map((s) => ({ ...s, speakerId: leadOf.get(s.speakerId) ?? s.speakerId }));
+        // A series: where each character talks, per part. Its pools may use
+        // every built-in voice and keep the speakers of a part apart
+        // (claude-dubber, Tây Du Ký, 2026-12-01, finding #12).
+        const plan = project.series?.role === 'parent' ? await series.readPlan(project) : undefined;
+        const presence = plan && plan.parts.length >= 2 ? seriesPresence(byCharacter, plan.parts) : undefined;
         const proposal = expandCast(
           withSwaps(
             proposeCast(speakers, voices, {
               ...(minorVoices ? { minorVoices } : {}),
               adjacency: dialogueAdjacency(byCharacter),
+              ...(presence ? { presence } : {}),
               minorPool,
               ...(leads ? { leads } : {}),
               // A voice swapped onto a speaker is that speaker's alone.

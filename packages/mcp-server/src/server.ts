@@ -2306,7 +2306,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Choose a voice for each speaker',
       description:
-        'Propose (and with apply=true, save) a voice for every detected speaker by gender: the user\'s own cloned voices first, then built-in ones, to the speakers heard most in the lines that will be voiced (lines kept as the original song count for nothing, and a speaker who only sings gets no voice). It casts CHARACTERS: the speaker ids the character sheet gives one name (one cast entry per id, set_translation_context) are ranked by their talk time together and get one voice. The user\'s lead voices (Voices → Lead voices, up to 3 per gender, in order) go first of all to the most-heard characters; a narrator or a system voice (its role or name in the sheet says so) takes neither a lead voice nor a clone. Within a gender the voices go by pitch rank (higher speaker, higher voice), by voice print only when that is clearly better than chance. The speakers past the distinct voices (minor speakers) share a POOL of voices per gender: 3-6 by how many there are (minorVoices sets it, saved with apply), built-in voices no main speaker has, then the voices of the least-heard cast speakers, never a clone unless the user picks one (minorPool); speakers who answer each other get different pool voices where possible. Built-in voices that sound like one of the user\'s clones are left out of shared use and named. Speakers of unknown gender are listed with their three longest lines and talk time: they keep the project voice until someone sets them (swaps). A cloned voice whose gender the user has not confirmed is left out of the proposal, which then says so first; apply=true is refused while any is left out, unless allowWithoutClones=true (the user agreed to a cast without them). Ask the user to confirm them in Voices → My voices instead when you can: their rule is their clones first. Show the user the pairing and let them swap before applying. applyToParts=true saves it on every part of a series.',
+        'Propose (and with apply=true, save) a voice for every detected speaker by gender: the user\'s own cloned voices first, then built-in ones, to the speakers heard most in the lines that will be voiced (lines kept as the original song count for nothing, and a speaker who only sings gets no voice). It casts CHARACTERS: the speaker ids the character sheet gives one name (one cast entry per id, set_translation_context) are ranked by their talk time together and get one voice. The user\'s lead voices (Voices → Lead voices, up to 3 per gender, in order) go first of all to the most-heard characters; a narrator or a system voice (its role or name in the sheet says so) takes neither a lead voice nor a clone. Within a gender the voices go by pitch rank (higher speaker, higher voice), by voice print only when that is clearly better than chance. The speakers past the distinct voices (minor speakers) share a POOL of voices per gender: 3-6 by how many there are (minorVoices sets it, saved with apply), built-in voices no main speaker has, then the voices of the least-heard cast speakers, never a clone unless the user picks one (minorPool); speakers who answer each other get different pool voices where possible. On a series (cast on the series itself), the pool takes every built-in voice of the gender, those of the main speakers included, unless minorVoices or minorPool says otherwise: speakers who are not in the same parts share a voice, and speakers heard in the same parts get different ones where possible; the notes name the parts where two still share one. Built-in voices that sound like one of the user\'s clones are left out of shared use and named. Speakers of unknown gender are listed with their three longest lines and talk time: they keep the project voice until someone sets them (swaps). A cloned voice whose gender the user has not confirmed is left out of the proposal, which then says so first; apply=true is refused while any is left out, unless allowWithoutClones=true (the user agreed to a cast without them). Ask the user to confirm them in Voices → My voices instead when you can: their rule is their clones first. Show the user the pairing and let them swap before applying. applyToParts=true saves it on every part of a series.',
       inputSchema: z.object({
         projectId: z.string(),
         apply: z.boolean().default(false),
@@ -2327,7 +2327,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
           .min(0)
           .max(12)
           .optional()
-          .describe('How many voices the minor speakers of each gender share (1-12); 0 = automatic (3-6). Saved as the project\'s setting with apply.'),
+          .describe('How many voices the minor speakers of each gender share (1-12); 0 = automatic (3-6, or on a series every built-in voice, kept apart by part). Saved as the project\'s setting with apply.'),
         minorPool: z
           .object({ male: z.array(z.string()).optional(), female: z.array(z.string()).optional() })
           .optional()
@@ -2345,7 +2345,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         defaults: { male?: string; female?: string };
         unassigned: string[];
         notes: string[];
-        pools?: Partial<Record<'male' | 'female', { minorSpeakers: number; size: number; voices: PoolVoice[] }>>;
+        pools?: Partial<Record<'male' | 'female', { minorSpeakers: number; size: number; voices: PoolVoice[]; byParts?: number }>>;
         soundalikes?: { voiceId: string; name: string; cloneName: string; similarity: number }[];
         unknown?: { speakerId: string; minutes: number; lines: number; samples: { id: string; text: string; startMs?: number }[] }[];
         applied?: boolean;
@@ -2381,7 +2381,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         const pool = res.pools?.[g];
         if (!pool) return [];
         return [
-          `Minor ${g} speakers: ${pool.minorSpeakers} share ${pool.voices.length} voice(s) (speakers who answer each other get different ones):`,
+          `Minor ${g} speakers: ${pool.minorSpeakers} share ${pool.voices.length} voice(s) (${pool.byParts ? `a series in ${pool.byParts} parts: speakers heard in the same parts, or who answer each other, get different ones` : 'speakers who answer each other get different ones'}):`,
           ...pool.voices.map(
             (v) =>
               `  - ${v.name} (${v.voiceId}, ${v.from === 'spare' ? 'a built-in no main speaker has' : v.from === 'picked' ? 'picked' : `also ${v.sharedWith}'s voice`}): ${v.speakers.length} speaker(s): ${v.speakers.join(', ')}`,

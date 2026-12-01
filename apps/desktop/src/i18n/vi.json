@@ -1452,7 +1452,11 @@
       "no-pool-male": "Không còn giọng nam có sẵn nào cho {{ n }} vai phụ: họ dùng giọng của dự án. Hãy chọn giọng cho họ.",
       "no-pool-female": "Không còn giọng nữ có sẵn nào cho {{ n }} vai phụ: họ dùng giọng của dự án. Hãy chọn giọng cho họ.",
       "soundalike": "Giọng có sẵn “{{ voice }}” không được dùng chung: nó nghe giống giọng nhân bản “{{ clone }}” của bạn.",
-      "unknown": "{{ n }} người nói chưa rõ giới tính vẫn dùng giọng của dự án: hãy chọn giọng cho họ ở danh sách bên dưới."
+      "unknown": "{{ n }} người nói chưa rõ giới tính vẫn dùng giọng của dự án: hãy chọn giọng cho họ ở danh sách bên dưới.",
+      "by-parts-male": "Phim bộ {{ parts }} phần: các nhân vật nam phụ dùng chung mọi giọng nam có sẵn ({{ k }} giọng), kể cả giọng của nhân vật chính. Những người cùng xuất hiện trong một phần sẽ được giữ giọng khác nhau khi có thể.",
+      "by-parts-female": "Phim bộ {{ parts }} phần: các nhân vật nữ phụ dùng chung mọi giọng nữ có sẵn ({{ k }} giọng), kể cả giọng của nhân vật chính. Những người cùng xuất hiện trong một phần sẽ được giữ giọng khác nhau khi có thể.",
+      "part-clash-male": "Ở {{ n }} phần, vẫn có hai nhân vật nam cùng xuất hiện mà dùng chung một giọng (phần {{ parts }}). Hãy đổi giọng cho một người, hoặc thêm giọng nam, để phân biệt họ.",
+      "part-clash-female": "Ở {{ n }} phần, vẫn có hai nhân vật nữ cùng xuất hiện mà dùng chung một giọng (phần {{ parts }}). Hãy đổi giọng cho một người, hoặc thêm giọng nữ, để phân biệt họ."
     },
     "held-title": "⚠️ Còn {{count}} câu dịch chưa đạt kiểm tra.",
     "held-hint": "Chưa tạo giọng nào. Hãy sửa các câu được đánh dấu ở mục Vấn đề (chỉnh sửa được lưu tự động), rồi bấm Tiếp tục lồng tiếng.",

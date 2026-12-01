@@ -1452,7 +1452,11 @@
       "no-pool-male": "No built-in male voice is free for {{ n }} minor speaker(s): they keep the project voice. Choose voices for them.",
       "no-pool-female": "No built-in female voice is free for {{ n }} minor speaker(s): they keep the project voice. Choose voices for them.",
       "soundalike": "The built-in voice “{{ voice }}” is not shared out: it sounds like your cloned voice “{{ clone }}”.",
-      "unknown": "{{ n }} speaker(s) of unknown gender keep the project voice: pick their voice in the list below."
+      "unknown": "{{ n }} speaker(s) of unknown gender keep the project voice: pick their voice in the list below.",
+      "by-parts-male": "A series in {{ parts }} parts: the minor men share every built-in male voice ({{ k }} used), the main characters' too. Men heard in the same part get different voices where possible.",
+      "by-parts-female": "A series in {{ parts }} parts: the minor women share every built-in female voice ({{ k }} used), the main characters' too. Women heard in the same part get different voices where possible.",
+      "part-clash-male": "In {{ n }} part(s), two men heard there still share a voice (parts {{ parts }}). Swap one of them, or add male voices, to tell them apart.",
+      "part-clash-female": "In {{ n }} part(s), two women heard there still share a voice (parts {{ parts }}). Swap one of them, or add female voices, to tell them apart."
     },
     "held-title": "⚠️ {{count}} line(s) still fail the translation checks.",
     "held-hint": "No voice has been made yet. Fix the lines marked under Problems (your edits save by themselves), then press Continue dubbing.",

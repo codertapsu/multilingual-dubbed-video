@@ -808,6 +808,17 @@ you set under Picture). If it finds none, or cannot read enough of them, the
 speech is transcribed as usual and a warning says why. Speaker detection,
 translation and everything after work as for any transcript.
 
+**A transcript read before 0.28.0 may lack about one subtitle in ten.** Until
+0.28.0, two subtitles of the same width shown one after the other in the same
+place were taken for one, and the second was lost. To add the missing ones
+without redoing the transcript (and losing what you changed in it), ask your
+AI assistant (Claude, connected under Settings → Claude) to run
+`rescan_subtitles` on the project, or on the series itself for a series. It
+first shows what it would add and saves the list as a file you can check; ask
+it to apply that, then to rebuild the parts of a series. Locked lines and songs
+are never changed, the new lines show under Issues for you to check who says
+them, and History → Undo takes the whole change back.
+
 ### Checking the transcript against the video's own subtitles
 
 For a Chinese, Japanese or Korean video the app also checks speech-to-text

@@ -24,7 +24,9 @@
 import type { TranscriptSegment } from '@videodubber/shared';
 
 import { padSegmentIndex } from '../workspace/paths.js';
-import { CJK, comparable, cjkSubtitles, MIN_READ_CONFIDENCE, sourceText } from './burnedInTranscript.js';
+import { CJK, cleanSubtitleText, comparable, cjkSubtitles, MIN_READ_CONFIDENCE, sourceText } from './burnedInTranscript.js';
+
+export { cleanSubtitleText };
 import type { SubtitleSpan } from './subtitleCoverage.js';
 
 /** A read of one subtitle, as the subtitle reader gives it. */
@@ -102,64 +104,6 @@ export function mergeCandidates(
     if (held < 0.4 * (e.endMs - e.startMs)) missing.push(i);
   });
   return { missing, splits };
-}
-
-/** The channel badge some uploads burn into the band, as the reader reads it. */
-const BADGE = [...'关注持续更新'];
-
-function editDistance(a: readonly string[], b: readonly string[]): number {
-  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    let diag = row[0]!;
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const up = row[j]!;
-      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
-      diag = up;
-    }
-  }
-  return row[b.length]!;
-}
-
-/** The badge and its misreads (two characters off, five or more long, holding 关 or 注) taken out. */
-function withoutBadge(text: string): string {
-  let chars = [...text];
-  for (;;) {
-    let best: { at: number; len: number; d: number } | undefined;
-    for (let len = 8; len >= 5; len--) {
-      for (let at = 0; at + len <= chars.length; at++) {
-        const window = chars.slice(at, at + len);
-        if (!window.includes('关') && !window.includes('注')) continue;
-        const d = editDistance(window, BADGE);
-        if (d <= 2 && (!best || d < best.d)) best = { at, len, d };
-      }
-    }
-    if (!best) return chars.join('');
-    chars = [...chars.slice(0, best.at), ...chars.slice(best.at + best.len)];
-  }
-}
-
-const BRACKETS: readonly [string, string][] = [
-  ['（', '）'],
-  ['(', ')'],
-  ['【', '】'],
-  ['[', ']'],
-  ['「', '」'],
-  ['『', '』'],
-  ['《', '》'],
-];
-
-/**
- * A read as a line keeps it: the channel badge, `#`, `丨` and brackets
- * without their pair taken out, as the series' own clean-up did
- * (claude-dubber, 2026-12-01). Pure.
- */
-export function cleanSubtitleText(text: string): string {
-  let t = withoutBadge(text.replace(/[#丨|｜]/gu, ' '));
-  for (const [open, close] of BRACKETS) {
-    if (t.split(open).length !== t.split(close).length) t = t.split(open).join('').split(close).join('');
-  }
-  return t.replace(/\s+/gu, ' ').trim();
 }
 
 /** Share of characters two texts have in common (Dice, each character as often as it is there). */

@@ -293,4 +293,25 @@ describe('a read as a line keeps it', () => {
     // Ordinary words that share two of its characters stay.
     expect(cleanSubtitleText('我们会持续努力')).toBe('我们会持续努力');
   });
+
+  it('without the marks at its edges, which are the frames around it (0.28.1 rescans, claude-dubber)', () => {
+    expect(cleanSubtitleText('、念卷经文')).toBe('念卷经文');
+    expect(cleanSubtitleText('·．师不下手')).toBe('师不下手');
+    expect(cleanSubtitleText('”怎么个可惜法')).toBe('怎么个可惜法');
+    expect(cleanSubtitleText('叫我老陈头就行，')).toBe('叫我老陈头就行');
+    expect(cleanSubtitleText('！马蜂跟着我')).toBe('马蜂跟着我');
+    expect(cleanSubtitleText('，，那些尖牙利爪都伤不了咱们')).toBe('那些尖牙利爪都伤不了咱们');
+    expect(cleanSubtitleText('根本撑不了多久，，，')).toBe('根本撑不了多久');
+    expect(cleanSubtitleText('你看·．．．.')).toBe('你看');
+    // A question or an exclamation still ends a line, once; a pair of brackets or quotes stays.
+    expect(cleanSubtitleText('谁？')).toBe('谁？');
+    expect(cleanSubtitleText('什么？！')).toBe('什么？！');
+    expect(cleanSubtitleText('啊！！')).toBe('啊！');
+    expect(cleanSubtitleText('“你是谁？”')).toBe('“你是谁？”');
+    expect(cleanSubtitleText('《心经》')).toBe('《心经》');
+    // Letters and digits are words: a game's system lines say them.
+    expect(cleanSubtitleText('获得进化点1')).toBe('获得进化点1');
+    expect(cleanSubtitleText('鳄金龟x5')).toBe('鳄金龟x5');
+    expect(cleanSubtitleText('？！')).toBe('');
+  });
 });

@@ -57,12 +57,93 @@ export function rereadTimesOf(e: SubtitleSpan): number[] {
 /** Text as compared: width, spaces and punctuation aside ("快 快跑！" is "快快跑!"). */
 export const comparable = (text: string): string => text.normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu, '');
 
+/** The channel badge some uploads burn into the band, as the reader reads it. */
+const BADGE = [...'关注持续更新'];
+
+function editDistance(a: readonly string[], b: readonly string[]): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = row[0]!;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const up = row[j]!;
+      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = up;
+    }
+  }
+  return row[b.length]!;
+}
+
+/** The badge and its misreads (two characters off, five or more long, holding 关 or 注) taken out. */
+function withoutBadge(text: string): string {
+  let chars = [...text];
+  for (;;) {
+    let best: { at: number; len: number; d: number } | undefined;
+    for (let len = 8; len >= 5; len--) {
+      for (let at = 0; at + len <= chars.length; at++) {
+        const window = chars.slice(at, at + len);
+        if (!window.includes('关') && !window.includes('注')) continue;
+        const d = editDistance(window, BADGE);
+        if (d <= 2 && (!best || d < best.d)) best = { at, len, d };
+      }
+    }
+    if (!best) return chars.join('');
+    chars = [...chars.slice(0, best.at), ...chars.slice(best.at + best.len)];
+  }
+}
+
+/** Brackets and quotes, opening then closing: one without its pair is the reader's. */
+const BRACKETS: readonly [string, string][] = [
+  ['（', '）'],
+  ['(', ')'],
+  ['【', '】'],
+  ['[', ']'],
+  ['「', '」'],
+  ['『', '』'],
+  ['《', '》'],
+  ['“', '”'],
+  ['‘', '’'],
+];
+const OPENING = new Set(BRACKETS.map(([open]) => open));
+const CLOSING = new Map(BRACKETS.map(([open, close]) => [close, open]));
+/** What a line may end with: a question or an exclamation. */
+const ENDING = new Set(['？', '！', '?', '!']);
+const MARK = /[\s\p{P}\p{S}]/u;
+
+/**
+ * A read as a line keeps it, as the series' own clean-up did (claude-dubber,
+ * 2026-12-01): the channel badge, `#`, `丨` and brackets or quotes without
+ * their pair taken out, and the marks at its edges, strokes of the frame
+ * before or after ("、念卷经文", "根本撑不了多久，，，": 66 of the 1,753 lines
+ * the rescan added to two series). A line may still end with ？ or ！ (each
+ * once in a row), and brackets or quotes around words stay. Letters and
+ * digits stay: "获得进化点1" and "鳄金龟x5" are lines. Pure.
+ */
+export function cleanSubtitleText(text: string): string {
+  let t = withoutBadge(text.replace(/[#丨|｜]/gu, ' '));
+  for (const [open, close] of BRACKETS) {
+    if (t.split(open).length !== t.split(close).length) t = t.split(open).join('').split(close).join('');
+  }
+  const chars = [...t.replace(/\s+/gu, ' ').trim()];
+  let from = 0;
+  while (from < chars.length && MARK.test(chars[from]!) && !OPENING.has(chars[from]!)) from += 1;
+  let to = chars.length;
+  while (to > from && MARK.test(chars[to - 1]!)) to -= 1;
+  const body = chars.slice(from, to);
+  const tail: string[] = [];
+  for (const c of chars.slice(to)) {
+    const kept = ENDING.has(c) || (CLOSING.has(c) && body.includes(CLOSING.get(c)!));
+    if (kept && tail[tail.length - 1] !== c) tail.push(c);
+  }
+  return [...body, ...tail].join('').trim();
+}
+
 /** A subtitle's read as the lines take it. */
 type Read = { text: string; confidence: number; texts?: readonly string[] };
 
-/** A read that makes a line: there, sure enough, and with text in the source's own rows. The one rule. Pure. */
+/** A read that makes a line: there, sure enough, and with text in the source's own rows once cleaned. The one rule. Pure. */
 export function usableRead(r: Read | undefined, cjk: boolean, min = MIN_READ_CONFIDENCE): r is Read {
-  return r !== undefined && r.confidence >= min && comparable(sourceText(r, cjk).text) !== '';
+  return r !== undefined && r.confidence >= min && comparable(cleanSubtitleText(sourceText(r, cjk).text)) !== '';
 }
 
 /** The subtitles whose read makes no line ({@link usableRead}), by index. Pure. */
@@ -174,7 +255,8 @@ export function linesFromSubtitles(
       return;
     }
     const own = sourceText(r, cjk);
-    const text = own.text.replace(/\s+/gu, ' ').trim();
+    // Cleaned as a person cleaned 955 lines of Tây Du Ký by hand (cleanSubtitleText).
+    const text = cleanSubtitleText(own.text);
     read += 1;
     if (own.dropped) translationRows += 1;
     const last = out[out.length - 1];

@@ -73,6 +73,15 @@ describe('the video\'s own subtitles as its transcript (claude-dubber A3)', () =
     expect(out).toMatchObject({ read: 2, unreadable: 3, merged: 1 });
   });
 
+  it('cleans each read as a person cleaned 955 lines of Tây Du Ký: badge, #, marks at the edges', () => {
+    const events = [ev(0, 1000), ev(1200, 2000), ev(2200, 3000), ev(3200, 4000)];
+    const reads = [said('关注持续更新 你可愿西行#'), said('、念卷经文，，'), said('关注持续更新'), said('谁？')];
+    const out = linesFromSubtitles(events, reads);
+    expect(out.lines.map((l) => l.sourceText)).toEqual(['你可愿西行', '念卷经文', '谁？']);
+    // The badge alone makes no line.
+    expect(out).toMatchObject({ read: 3, unreadable: 1 });
+  });
+
   it('the same words far apart are two lines', () => {
     const out = linesFromSubtitles([ev(0, 1000), ev(5000, 6000)], [said('快跑'), said('快跑')]);
     expect(out.lines).toHaveLength(2);

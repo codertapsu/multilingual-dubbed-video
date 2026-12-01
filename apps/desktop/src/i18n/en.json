@@ -1355,7 +1355,7 @@
     "allowed-phrases-ph": "Separated by commas, e.g. anh hùng, tôi luyện",
     "allowed-phrases-hint": "Phrases that contain a word to avoid but are fine (anh hùng, bề tôi). The cast's names and the glossary's translations are always allowed.",
     "period-drama": "Fill in for a period drama (cổ trang)",
-    "period-drama-title": "Adds the modern forms of address a period drama avoids (tôi, bạn, anh, em…) and the common phrases that contain them (anh hùng, tôi luyện…). You can still edit both lists.",
+    "period-drama-title": "Only for a story set in the past: in a modern one, these words are right. Adds the modern forms of address a period drama avoids (tôi, bạn, anh, em…) and the common phrases that contain them (anh hùng, tôi luyện…). You can still edit both lists.",
     "cast": "Cast",
     "cast-name-ph": "Name / label",
     "cast-role-ph": "Role (e.g. teacher, narrator)",

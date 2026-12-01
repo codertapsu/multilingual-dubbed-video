@@ -14,7 +14,7 @@ on first launch, and after that it dubs fully offline.
 
 ## 1. Which file do I download?
 
-Go to the [**Releases**](https://github.com/codertapsu/multilingual-dubbed-video/releases)
+Go to the [**Releases**](https://github.com/codertapsu/multilingual-dubbed-video-release/releases)
 page, open the newest release, and pick **one** file from the list under
 "Assets":
 
@@ -1196,7 +1196,7 @@ about lines updates itself as you fix them, and **Dismiss** sets aside one you
 have dealt with; running the step again raises it again if it still holds.
 
 If it is reproducible, open an
-[issue](https://github.com/codertapsu/multilingual-dubbed-video/issues), paste
+[issue](https://github.com/codertapsu/multilingual-dubbed-video-release/issues), paste
 the diagnostics, and include the error code and message exactly as shown.
 
 ---

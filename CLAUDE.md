@@ -435,6 +435,14 @@ made every genuine Microsoft signature read as unsigned.
 Two machines building in parallel into one GitHub draft, then one publish. `docs/RELEASING.md` opens
 with the whole flow on one page.
 
+Releases live in the public **release repository** `codertapsu/multilingual-dubbed-video-release`
+(`scripts/release-repos.mjs`; the source repository goes private): the releases and the updater's
+`latest.json` (the app asks it first), `voice-previews-1` (the catalogs' voice samples; never
+Latest, never pruned) and the user docs the app links to (`release-docs.mjs`, published by
+`release:publish --yes`; `docsUrl` sends any other doc to TROUBLESHOOTING). Installs up to 0.26.0
+ask the source repository: while it is public, `release:publish` bridges each release there
+(`latest.json` only, pointing at the release repository). Flip `BRIDGE_TO_SOURCE` when it goes private.
+
 ```bash
 pnpm release:version 0.11.0   # bumps 5 manifests; dry run by default
 pnpm release:check            # preflight, builds nothing — run this before a 20-min build

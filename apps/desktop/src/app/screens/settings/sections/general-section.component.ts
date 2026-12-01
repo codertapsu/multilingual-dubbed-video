@@ -213,7 +213,7 @@ export class GeneralSectionComponent implements OnInit, OnDestroy {
   protected async openReleaseNotes(): Promise<void> {
     const info = this.updateInfo();
     if (!info?.version) return;
-    // Best-effort: link to the GitHub releases page for the new tag.
-    await this.ipc.openExternal(`https://github.com/codertapsu/multilingual-dubbed-video/releases/tag/v${info.version}`);
+    // Best-effort: link to the public release repository's page for the new tag.
+    await this.ipc.openExternal(`https://github.com/codertapsu/multilingual-dubbed-video-release/releases/tag/v${info.version}`);
   }
 }

@@ -72,8 +72,23 @@ const SAYS_NOTHING_SPECIFIC = new Set<string>(['UNKNOWN']);
  */
 export const GENERIC_ERROR_MESSAGE = 'An unexpected error occurred.';
 
-/** Where the repository's docs are read online (an installed app has no docs/ folder). */
-export const DOCS_BASE_URL = 'https://github.com/codertapsu/multilingual-dubbed-video/blob/main/';
+/**
+ * Where the docs are read online (an installed app has no docs/ folder): the
+ * public release repository, which carries the user docs of every release
+ * (scripts/release-docs.mjs) since the source repository goes private.
+ */
+export const DOCS_BASE_URL = 'https://github.com/codertapsu/multilingual-dubbed-video-release/blob/main/';
+
+/** The docs published there (release-docs.mjs PUBLIC_DOCS); a ref to any other opens troubleshooting. */
+export const PUBLISHED_DOCS: ReadonlySet<string> = new Set([
+  'USER_GUIDE.md',
+  'TROUBLESHOOTING.md',
+  'PROVIDERS.md',
+  'VOICES.md',
+  'VOICE_CLONING.md',
+  'MODEL_SETUP.md',
+  'ENGINE_PACKS.md',
+]);
 
 /** The i18n stem of a code: `WORKER_TIMEOUT` -> `error.codes.worker-timeout`. */
 export function errorKeyStem(code: string): string {
@@ -167,7 +182,9 @@ function optional<K extends string>(key: K, value: string | undefined): Partial<
 
 /** The docs page a `docsRef` ("docs/TROUBLESHOOTING.md#worker-timeout") names, online. */
 export function docsUrl(docsRef: string): string {
-  return DOCS_BASE_URL + docsRef.replace(/^\/+/, '');
+  const ref = docsRef.replace(/^\/+/, '');
+  const file = /^docs\/([^#/]+)/.exec(ref)?.[1];
+  return DOCS_BASE_URL + (file && PUBLISHED_DOCS.has(file) ? ref : 'docs/TROUBLESHOOTING.md');
 }
 
 // ------------------------------------------------------------ into view

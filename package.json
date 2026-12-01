@@ -34,6 +34,7 @@
     "release:check": "node scripts/run.mjs release --check",
     "release:status": "node scripts/release-status.mjs",
     "release:publish": "node scripts/release-publish.mjs",
+    "release:docs": "node scripts/release-docs.mjs",
     "release:version": "node scripts/release-version.mjs",
     "desktop:rebuild": "node scripts/clean-build.mjs",
     "verify": "tsx scripts/verify-environment.ts",

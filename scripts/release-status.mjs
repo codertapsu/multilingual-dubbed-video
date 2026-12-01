@@ -40,6 +40,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { RELEASE_REPO } from './release-repos.mjs';
+
 // eslint.config.mjs enumerates the Node globals available to plain .mjs files and
 // `fetch` is not in that list (it predates Node's global fetch), so `no-undef`
 // rejects a bare call. Reach it through globalThis rather than adding an inline
@@ -49,7 +51,7 @@ const httpFetch = globalThis.fetch;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONF = path.join(ROOT, 'apps/desktop/src-tauri/tauri.conf.json');
-const DEFAULT_REPO = 'codertapsu/multilingual-dubbed-video';
+const DEFAULT_REPO = RELEASE_REPO;
 
 /**
  * The three platform keys the Tauri updater looks up (tauri.conf.json

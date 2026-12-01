@@ -25,8 +25,16 @@ VideoDubber updates itself via **GitHub Releases** using the official
    `plugins.updater.endpoints`:
 
    ```
+   https://github.com/codertapsu/multilingual-dubbed-video-release/releases/latest/download/latest.json
    https://github.com/codertapsu/multilingual-dubbed-video/releases/latest/download/latest.json
    ```
+
+   The first is the public release repository (2026-12-01: the source repository
+   goes private). The second is the source repository's feed, kept while it is
+   public: a failing endpoint is skipped. Versions up to 0.26.0 know only the
+   second, so each release also publishes a **bridge** there, a release holding
+   only that latest.json, whose download URLs point at the release repository
+   (`scripts/release-repos.mjs`, `release-publish.mjs`).
 
    `releases/latest/download/...` always resolves to the newest **published**
    release, so promoting a draft to published is what "ships" an update.
@@ -160,15 +168,15 @@ To pull a bad version:
 
 | Where | Key | Value |
 |---|---|---|
-| `tauri.conf.json` | `plugins.updater.endpoints` | `["https://github.com/codertapsu/multilingual-dubbed-video/releases/latest/download/latest.json"]` |
+| `tauri.conf.json` | `plugins.updater.endpoints` | the release repository's `latest.json`, then the source repository's (the bridge) |
 | `tauri.conf.json` | `plugins.updater.pubkey` | the public key from `pnpm tauri signer generate` |
 | `tauri.conf.json` | `bundle.createUpdaterArtifacts` | `true` (emit the signed update archives + `latest.json`) |
 | `capabilities/default.json` | permissions | `updater:default`, `process:allow-restart` (or `process:default`), `opener:default` |
 | Local key (`~/.tauri/videodubber.key`), also a CI secret for opt-in CI | `TAURI_SIGNING_PRIVATE_KEY` (+ password) | signs `latest.json` per release |
 | App config | `<config>/preferences.json` → `autoUpdate` | user's auto/manual choice |
 
-**Before auto-update works:** the endpoint already points at the real repo
-(`codertapsu/multilingual-dubbed-video`). Generate the updater keypair, put the
+**Before auto-update works:** the endpoint already points at the release repo
+(`codertapsu/multilingual-dubbed-video-release`). Generate the updater keypair, put the
 **public** key in `tauri.conf.json` → `plugins.updater.pubkey`, and make the
 **private** key available to the build as `TAURI_SIGNING_PRIVATE_KEY` (the local
 key at `~/.tauri/videodubber.key` for local builds; also a CI secret when an OS

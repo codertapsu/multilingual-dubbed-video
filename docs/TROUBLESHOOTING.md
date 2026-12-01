@@ -794,7 +794,8 @@ they're covered by `style-src 'unsafe-inline'`.)
 ### "Could not fetch a valid release JSON" in Settings → Updates
 
 The auto-updater points at `plugins.updater.endpoints` in `tauri.conf.json`:
-`https://github.com/codertapsu/multilingual-dubbed-video/releases/latest/download/latest.json`.
+`https://github.com/codertapsu/multilingual-dubbed-video-release/releases/latest/download/latest.json`
+(versions up to 0.26.0 ask the old repository, which forwards them for a while).
 Update checks fail **until a release that includes a signed `latest.json` is
 published** (see [RELEASING.md](RELEASING.md)) — e.g. the very first release, or
 any release built without the Tauri signing secret. The app no longer auto-checks

@@ -5,8 +5,11 @@ import type { AppError } from '../models';
 import type { UpdateOutcome, UpdateStatus } from '../models/setup';
 import { toAppError } from '../state/project.store';
 
-/** Every release, with its installers: offered when an update cannot finish. */
-export const RELEASES_URL = 'https://github.com/codertapsu/multilingual-dubbed-video/releases/latest';
+/**
+ * Every release, with its installers: offered when an update cannot finish.
+ * The public release repository: the source repository goes private (2026-12).
+ */
+export const RELEASES_URL = 'https://github.com/codertapsu/multilingual-dubbed-video-release/releases/latest';
 
 const IDLE: UpdateStatus = {
   phase: 'idle',

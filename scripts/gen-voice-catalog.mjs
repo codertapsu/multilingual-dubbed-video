@@ -41,7 +41,7 @@ const SOURCES = {
   supertonic: { repo: 'supertone-oss-archive/supertonic-3', revision: 'aafc6e32416a594460b32413efc49d7fe4ce6d46' },
 };
 
-const UA = { 'User-Agent': 'videodubber-voice-catalog/1 (+https://github.com/codertapsu/multilingual-dubbed-video)' };
+const UA = { 'User-Agent': 'videodubber-voice-catalog/1 (+https://github.com/codertapsu/multilingual-dubbed-video-release)' };
 
 // eslint.config.mjs lists the Node globals plain .mjs files may use, and fetch
 // and AbortSignal are not among them (see release-status.mjs): reach them

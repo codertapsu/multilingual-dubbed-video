@@ -21,4 +21,4 @@ Note: the old "right-click -> Open" trick no longer works on macOS Sequoia (15)
 and later — Apple removed it. A future signed + notarized build will let
 VideoDubber open with a normal double-click, with no steps at all.
 
-Questions or trouble?  https://github.com/codertapsu/multilingual-dubbed-video
+Questions or trouble?  https://github.com/codertapsu/multilingual-dubbed-video-release/issues

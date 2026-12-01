@@ -44,7 +44,8 @@ $TauriConf  = Get-Content -Raw $Conf | ConvertFrom-Json
 $AppVersion = $TauriConf.version
 $Tag  = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { "v$AppVersion" }
 if (-not $Tag -or $Tag -eq 'v') { throw "Could not read the version from $Conf; set `$env:RELEASE_TAG." }
-$Repo = if ($env:GH_REPO)     { $env:GH_REPO }     else { 'codertapsu/multilingual-dubbed-video' }
+# The public release repository (scripts/release-repos.mjs RELEASE_REPO).
+$Repo = if ($env:GH_REPO)     { $env:GH_REPO }     else { 'codertapsu/multilingual-dubbed-video-release' }
 
 function Get-GhToken {
   if ($env:GH_TOKEN) { return $env:GH_TOKEN }

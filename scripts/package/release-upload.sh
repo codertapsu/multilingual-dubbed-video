@@ -32,7 +32,8 @@ CONF="${REPO_ROOT}/apps/desktop/src-tauri/tauri.conf.json"
 APP_VERSION="$(node -p "require('${CONF}').version" 2>/dev/null || true)"
 TAG="${RELEASE_TAG:-${APP_VERSION:+v${APP_VERSION}}}"
 [ -n "$TAG" ] || { echo "error: could not read the version from ${CONF}; export RELEASE_TAG." >&2; exit 1; }
-REPO="${GH_REPO:-codertapsu/multilingual-dubbed-video}"
+# The public release repository (scripts/release-repos.mjs RELEASE_REPO).
+REPO="${GH_REPO:-codertapsu/multilingual-dubbed-video-release}"
 RELEASE_NAME="VideoDubber ${TAG}"
 BODY_HEADER="${SCRIPT_DIR}/release-body-header.md"
 

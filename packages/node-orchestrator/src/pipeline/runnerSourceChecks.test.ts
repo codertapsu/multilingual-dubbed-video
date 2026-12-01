@@ -565,6 +565,43 @@ describe("stt: the video's own subtitles as the transcript (claude-dubber A3)", 
       expect.objectContaining({ key: 'warning.burned-in-unreadable', params: { count: 0, total: 12 } }),
     );
   });
+
+  it('reads a subtitle that read empty again at two other frames before dropping it (claude-dubber, 2026-12-01, #16)', async () => {
+    // 314 of 1,082 empty reads of five series were sharp at their middle frame.
+    const { b, cuts } = await reading();
+    let call = 0;
+    // First pass: subtitles 2, 5 and 7 read empty. Second pass, two frames each
+    // in that order: 2 is sharp at its middle, 5 only three quarters in, 7 at neither.
+    const second = [said(2), '', '', said(5), '', ''];
+    b.deps.ocr = {
+      available: async () => true,
+      read: async (frames) => {
+        call += 1;
+        return Array.from({ length: frames.count }, (_, i) => ({
+          index: i,
+          text: call === 1 ? ([2, 5, 7].includes(i) ? '' : said(i)) : (second[i] ?? ''),
+          confidence: 0.95,
+          lines: 1,
+        }));
+      },
+    };
+    await runToStt(b);
+
+    const lines = await sourceLines(b);
+    expect(lines.map((l) => l.sourceText)).toEqual(events.map((_, i) => said(i)).filter((_, i) => i !== 7));
+    // The second cut: each empty subtitle at its middle and three quarters in.
+    const at = (k: number, share: number) => events[k]!.startMs + share * (events[k]!.endMs - events[k]!.startMs);
+    expect(cuts[1]!.timesMs).toEqual([at(2, 0.5), at(2, 0.75), at(5, 0.5), at(5, 0.75), at(7, 0.5), at(7, 0.75)]);
+    const text = await log(b);
+    expect(text).toContain('2 of the 3 subtitle(s) that read empty or unsure had text at another frame.');
+    // Subtitle 7 read empty three times: an empty screen, not a subtitle without a line.
+    expect(text).toContain("The video's own subtitles against the lines: 0 subtitle(s) without a line");
+    // Saved with the second pass: a retry reads nothing again.
+    const saved = JSON.parse(await fsp.readFile(path.join(b.project.workspaceDir, 'audio', 'subtitle_ocr.json'), 'utf8')) as { reread?: number };
+    expect(saved.reread).toBe(1);
+    await new PipelineRunner(b.deps).run(await store.getProject(b.project.id), { signal: new AbortController().signal, retryFromStep: 'stt' });
+    expect(call).toBe(2);
+  });
 });
 
 describe('stt: the spot check (1.6c)', () => {

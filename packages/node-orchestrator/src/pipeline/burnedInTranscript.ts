@@ -35,8 +35,76 @@ export function readingTimeOf(e: SubtitleSpan): number {
   return Math.round(e.startMs + Math.max(Math.min(200, len / 2), Math.min(0.4 * len, len - 200)));
 }
 
+/**
+ * Where a subtitle read empty or unsure is read again: its middle, then three
+ * quarters in, each a frame (200 ms) or more from where it was read, from the
+ * other and from its edges. 314 of the 1,082 empty reads of five series held a
+ * sharp subtitle at their middle frame (claude-dubber, 2026-12-01, #16). A
+ * subtitle too short for another frame gets none. Pure.
+ */
+export function rereadTimesOf(e: SubtitleSpan): number[] {
+  const len = Math.max(0, e.endMs - e.startMs);
+  const first = readingTimeOf(e);
+  const out: number[] = [];
+  for (const share of [0.5, 0.75]) {
+    const t = Math.round(e.startMs + share * len);
+    const inside = t - e.startMs >= 200 && e.endMs - t >= 200;
+    if (inside && Math.abs(t - first) >= 200 && out.every((o) => Math.abs(o - t) >= 200)) out.push(t);
+  }
+  return out;
+}
+
 /** Text as compared: width, spaces and punctuation aside ("快 快跑！" is "快快跑!"). */
 const comparable = (text: string): string => text.normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu, '');
+
+/** A subtitle's read as the lines take it. */
+type Read = { text: string; confidence: number; texts?: readonly string[] };
+
+/** A read that makes a line: there, sure enough, and with text in the source's own rows. The one rule. Pure. */
+export function usableRead(r: Read | undefined, cjk: boolean, min = MIN_READ_CONFIDENCE): r is Read {
+  return r !== undefined && r.confidence >= min && comparable(sourceText(r, cjk).text) !== '';
+}
+
+/** The subtitles whose read makes no line ({@link usableRead}), by index. Pure. */
+export function unreadableEvents(reads: readonly (Read | undefined)[], opts: { minConfidence?: number; sourceLanguage?: string } = {}): number[] {
+  const cjk = cjkSubtitles(reads, opts.sourceLanguage);
+  return reads.flatMap((r, i) => (usableRead(r, cjk, opts.minConfidence) ? [] : [i]));
+}
+
+/**
+ * The subtitles the coverage check counts after an edit: all of them, or,
+ * when the transcript is the subtitles themselves (the project reads them and
+ * its saved reads made the transcript, as the STT step decides), only those a
+ * read found text in ({@link readableEvents}). Pure.
+ */
+export function coverageEventsFor<T extends SubtitleSpan>(
+  events: readonly T[],
+  reads: readonly (Read | null | undefined)[] | undefined,
+  settings: { useBurnedInSubtitles?: boolean; sourceLanguage?: string },
+): T[] {
+  if (settings.useBurnedInSubtitles !== true || !reads || reads.length !== events.length) return [...events];
+  const read = reads.map((r) => r ?? undefined);
+  const opts = settings.sourceLanguage ? { sourceLanguage: settings.sourceLanguage } : {};
+  if (!enoughRead(linesFromSubtitles(events, read, opts), events.length)) return [...events];
+  return readableEvents(events, read, opts);
+}
+
+/**
+ * The subtitles a read found text in, when the transcript is the subtitles
+ * themselves: what "subtitles without a line" may count. Of Tây Du Ký's 449
+ * empty reads, 302 had no subtitle at all, and counted they made the warning
+ * mostly empty screens (#16). The events as they are when the reads do not
+ * match them. Pure.
+ */
+export function readableEvents<T extends SubtitleSpan>(
+  events: readonly T[],
+  reads: readonly (Read | undefined)[],
+  opts: { minConfidence?: number; sourceLanguage?: string } = {},
+): T[] {
+  if (reads.length !== events.length) return [...events];
+  const unreadable = new Set(unreadableEvents(reads, opts));
+  return events.filter((_, i) => !unreadable.has(i));
+}
 
 /** What reading the subtitles gave. */
 export interface BurnedInLines {
@@ -101,12 +169,12 @@ export function linesFromSubtitles(
   let translationRows = 0;
   events.forEach((e, i) => {
     const r = reads[i];
-    const own = r ? sourceText(r, cjk) : { text: '', dropped: false };
-    const text = own.text.replace(/\s+/gu, ' ').trim();
-    if (!r || r.confidence < min || comparable(text) === '') {
+    if (!usableRead(r, cjk, min)) {
       unreadable += 1;
       return;
     }
+    const own = sourceText(r, cjk);
+    const text = own.text.replace(/\s+/gu, ' ').trim();
     read += 1;
     if (own.dropped) translationRows += 1;
     const last = out[out.length - 1];

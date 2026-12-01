@@ -2,18 +2,52 @@ import { describe, expect, it } from 'vitest';
 
 import {
   cjkSubtitles,
+  coverageEventsFor,
   enoughRead,
   gapWindows,
   keepHeardInGap,
   linesFromSubtitles,
+  readableEvents,
   readingTimeOf,
+  rereadTimesOf,
   sourceText,
   subtitleGaps,
+  unreadableEvents,
   withGapLines,
 } from './burnedInTranscript.js';
 
 const ev = (startMs: number, endMs: number) => ({ startMs, endMs });
 const said = (text: string, confidence = 0.95) => ({ text, confidence });
+
+describe('a subtitle read empty is read again before it is dropped (claude-dubber, 2026-12-01, #16)', () => {
+  it('at its middle and three quarters in, a frame or more from the first read and the edges', () => {
+    // 2 s: read at 40 % (800 ms), again at 1000 and 1500 ms.
+    expect(rereadTimesOf(ev(10_000, 12_000))).toEqual([11_000, 11_500]);
+    // 1 s: read at 400 ms; its middle is one frame from that, so only 750 ms.
+    expect(rereadTimesOf(ev(10_000, 11_000))).toEqual([10_750]);
+    // 400 ms: read at its middle; no other frame fits.
+    expect(rereadTimesOf(ev(10_000, 10_400))).toEqual([]);
+  });
+
+  it('by the one rule that drops a line: no read, unsure, or no text in the source rows', () => {
+    const reads = [said('潘博文是我哥'), undefined, said('', 0.95), said('别松', 0.3), said('???'), said('快跑')];
+    expect(unreadableEvents(reads, { sourceLanguage: 'zh-CN' })).toEqual([1, 2, 3, 4]);
+    expect(linesFromSubtitles(reads.map((_, i) => ev(i * 2000, i * 2000 + 1500)), reads).unreadable).toBe(4);
+  });
+
+  it('counts, as subtitles without a line, only those a read found text in when they are the transcript', () => {
+    const events = Array.from({ length: 12 }, (_, i) => ev(i * 2000, i * 2000 + 1500));
+    const reads = events.map((_, i) => (i === 4 ? null : said(`第${i}句`)));
+    expect(readableEvents(events, reads.map((r) => r ?? undefined))).toHaveLength(11);
+    expect(coverageEventsFor(events, reads, { useBurnedInSubtitles: true, sourceLanguage: 'zh-CN' })).toHaveLength(11);
+    // Not the transcript: every subtitle counts (speech the subtitles show).
+    expect(coverageEventsFor(events, reads, { useBurnedInSubtitles: false })).toHaveLength(12);
+    expect(coverageEventsFor(events, undefined, { useBurnedInSubtitles: true })).toHaveLength(12);
+    // Too few read to be the transcript (speech-to-text made it): every subtitle counts.
+    const mostlyEmpty = events.map((_, i) => (i < 2 ? said(`第${i}句`) : null));
+    expect(coverageEventsFor(events, mostlyEmpty, { useBurnedInSubtitles: true })).toHaveLength(12);
+  });
+});
 
 describe('the video\'s own subtitles as its transcript (claude-dubber A3)', () => {
   it('reads each subtitle 40 % in, away from a fade, and a short one in its middle', () => {

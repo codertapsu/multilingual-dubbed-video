@@ -71,6 +71,7 @@ import {
   subtitleBandFor,
   subtitleCoverage,
   type SubtitlePresenceReport,
+  type SubtitleSpan,
 } from './subtitleCoverage.js';
 import { applyClipTiming, measureClip, type MeasuredClip } from '../alignment/clipSpeech.js';
 import type { DubbingTranslationInput, PromptSegment } from '../providers/translation/llmTranslationProvider.js';
@@ -158,13 +159,18 @@ import type { AlignmentService } from '../providers/alignment/whisperxProvider.j
 import type { DiarizationService } from '../providers/diarization/sherpaDiarizationProvider.js';
 import type { SubtitleOcrService, SubtitleRead } from '../providers/ocr/rapidOcrProvider.js';
 import {
+  cjkSubtitles,
   enoughRead,
   gapWindows,
   keepHeardInGap,
   linesFromSubtitles,
   MIN_SUBTITLES,
+  readableEvents,
   readingTimeOf,
+  rereadTimesOf,
   subtitleGaps,
+  unreadableEvents,
+  usableRead,
   withGapLines,
 } from './burnedInTranscript.js';
 import { hearWindow, RETRANSCRIBE_WINDOW_MS, silenceTest, type HearDeps } from './retranscribe.js';
@@ -268,6 +274,13 @@ export type GpuBreak = { before: PipelineStepId } | { within: 'stt'; rest: 'spea
  * speech-to-text (media-worker adTail.ts: ten minutes of drama, ten of tail).
  */
 const AD_TAIL_MIN_VIDEO_MS = 20 * 60_000;
+
+/**
+ * The saved reads of the video's own subtitles (audio/subtitle_ocr.json) had
+ * those that read empty or unsure read again at other frames (#16). Saved
+ * reads without it get that pass once, without reading everything again.
+ */
+const SUBTITLE_REREAD_VERSION = 1;
 
 /** Options controlling a single run. */
 export interface RunOptions {
@@ -1256,9 +1269,9 @@ export class PipelineRunner {
       );
       transcript = { segments: fromSite.segments, detectedLanguage: fromSite.language };
     } else if (fromPicture) {
-      this.deps.logger.info(`Using the video's own subtitles (${fromPicture.length} lines read from the picture) instead of speech-to-text.`);
+      this.deps.logger.info(`Using the video's own subtitles (${fromPicture.lines.length} lines read from the picture) instead of speech-to-text.`);
       // Where they show no line and someone speaks, speech-to-text listens.
-      const filled = await this.fillSubtitleGaps(paths, provider, model, explicitLanguage, fromPicture, endMs, signal, onProgress);
+      const filled = await this.fillSubtitleGaps(paths, provider, model, explicitLanguage, fromPicture.lines, endMs, signal, onProgress);
       pictureSpeech = filled.speech;
       transcript = { segments: filled.lines, detectedLanguage: explicitLanguage };
     } else try {
@@ -1369,9 +1382,13 @@ export class PipelineRunner {
       );
     }
     // The lines as they are now against the video's own subtitles: speech the
-    // subtitles show with no line, lines no subtitle shows.
-    if (subtitles) {
-      const coverage = subtitleCoverage(subtitles.events, segments);
+    // subtitles show with no line, lines no subtitle shows. When the lines are
+    // the subtitles themselves, only those a read found text in: said here,
+    // not at the first edit after the step, where Tây Du Ký's came 18 minutes
+    // after its series analysis, counting empty screens too (#16).
+    const coverageEvents = subtitles?.events ?? fromPicture?.events;
+    if (coverageEvents) {
+      const coverage = subtitleCoverage(coverageEvents, segments);
       this.deps.logger.info(
         `The video's own subtitles against the lines: ${coverage.missing.length} subtitle(s) without a line (${Math.round(coverage.missingMs / 1000)} s), ` +
           `${Math.round(coverage.linesCovered * 100)} % of the lines' time under a subtitle${coverage.unseen.length > 0 ? `, ${coverage.unseen.length} line(s) under none` : ''}.`,
@@ -1926,7 +1943,7 @@ export class PipelineRunner {
     onProgress: StepProgress,
     /** An advert tail starts there (input time): its subtitles are not read. */
     tailFrom?: number,
-  ): Promise<TranscriptSegment[] | undefined> {
+  ): Promise<{ lines: TranscriptSegment[]; events: SubtitleSpan[] } | undefined> {
     const { logger } = this.deps;
     const fallback = (key: string, message: string, params: Record<string, string | number> = {}): undefined => {
       onProgress.warn?.({
@@ -1958,8 +1975,10 @@ export class PipelineRunner {
       .then((raw) => JSON.parse(raw) as { key?: unknown; reads?: (SubtitleRead | null)[] })
       .catch(() => undefined);
     let reads: (SubtitleRead | undefined)[];
+    let reread = false;
     if (saved && JSON.stringify(saved.key) === JSON.stringify(key) && Array.isArray(saved.reads) && saved.reads.length === presence.events.length) {
       reads = saved.reads.map((r) => r ?? undefined);
+      reread = (saved as { reread?: unknown }).reread === SUBTITLE_REREAD_VERSION;
       logger.info(`Using the ${reads.length} subtitle(s) read from the picture before.`);
     } else {
       const framesPath = path.join(paths.audioDir, 'subtitle_frames.u8');
@@ -2001,6 +2020,17 @@ export class PipelineRunner {
         await fsp.rm(framesPath, { force: true }).catch(() => undefined);
       }
     }
+    // What read empty or unsure is read again at two other frames before it
+    // is dropped (#16), once: the saved reads say it was done.
+    if (!reread) {
+      reads = await this.rereadSubtitles(project, paths, presence, reads, signal, onProgress);
+      await writeJsonAtomic(paths.subtitleOcrJson, {
+        at: new Date().toISOString(),
+        key,
+        reads: reads.map((r) => r ?? null),
+        reread: SUBTITLE_REREAD_VERSION,
+      });
+    }
     const built = linesFromSubtitles(presence.events, reads, { sourceLanguage: project.settings.sourceLanguage });
     if (!enoughRead(built, presence.events.length)) {
       return fallback(
@@ -2014,7 +2044,78 @@ export class PipelineRunner {
         `${built.unreadable > 0 ? `, ${built.unreadable} unreadable` : ''}${built.merged > 0 ? `, ${built.merged} repeat(s) joined` : ''}).` +
         (built.translationRows > 0 ? ` ${built.translationRows} were bilingual: their translation row was left out.` : ''),
     );
-    return built.lines;
+    return { lines: built.lines, events: readableEvents(presence.events, reads, { sourceLanguage: project.settings.sourceLanguage }) };
+  }
+
+  /**
+   * Read again, at two other frames each ({@link rereadTimesOf}), the
+   * subtitles whose read makes no line, and keep the first read that does.
+   * A subtitle read empty at 40 % in was often sharp at its middle: 314 of the
+   * 1,082 empty reads of five series (claude-dubber, 2026-12-01, #16). A
+   * failure keeps the reads as they were: never a reason to lose the
+   * transcript.
+   */
+  private async rereadSubtitles(
+    project: Project,
+    paths: WorkspacePaths,
+    presence: SubtitlePresenceReport,
+    reads: (SubtitleRead | undefined)[],
+    signal: AbortSignal,
+    onProgress: StepProgress,
+  ): Promise<(SubtitleRead | undefined)[]> {
+    const { logger } = this.deps;
+    const ocr = this.deps.ocr;
+    const cut = this.deps.media.readBandFrames?.bind(this.deps.media);
+    if (!ocr || !cut) return reads;
+    const sourceLanguage = project.settings.sourceLanguage;
+    const unreadable = unreadableEvents(reads, { sourceLanguage });
+    const asks = unreadable.flatMap((i) => rereadTimesOf(presence.events[i]!).map((t) => ({ i, t })));
+    if (asks.length === 0) return reads;
+    const framesPath = path.join(paths.audioDir, 'subtitle_frames_again.u8');
+    try {
+      logger.info(`Reading ${unreadable.length} subtitle(s) that read empty or unsure again, at ${asks.length} other frame(s)...`);
+      const frames = await cut(
+        project.inputVideoPath,
+        { band: presence.band, timesMs: asks.map((a) => a.t + presence.window.startMs), outputPath: framesPath },
+        (fraction) => {
+          const percent = Math.round(fraction * 100);
+          void onProgress(0.9, { key: 'step-detail.subtitle-frames', params: { percent }, text: `Cutting the subtitles read empty from the picture again ${percent}%` });
+        },
+        signal,
+      );
+      const found = await ocr.read(
+        { path: framesPath, width: frames.width, height: frames.height, count: frames.count },
+        {
+          onProgress: (done, total) =>
+            void onProgress(0.9, {
+              key: 'step-detail.subtitle-reading',
+              params: { done, total },
+              text: `Reading the subtitles read empty again ${done}/${total}`,
+            }),
+        },
+        signal,
+      );
+      if (!found) return reads;
+      const byIndex = new Map(found.map((r) => [r.index, r]));
+      const cjk = cjkSubtitles(reads, sourceLanguage);
+      const out = [...reads];
+      let recovered = 0;
+      asks.forEach((a, k) => {
+        const r = byIndex.get(frames.indexOf[k]!);
+        if (!usableRead(out[a.i], cjk) && usableRead(r, cjk)) {
+          out[a.i] = r;
+          recovered += 1;
+        }
+      });
+      logger.info(`${recovered} of the ${unreadable.length} subtitle(s) that read empty or unsure had text at another frame.`);
+      return out;
+    } catch (err) {
+      throwIfCancelled(signal);
+      logger.warn(`Could not read the subtitles that read empty again (${toAppError(err).message}): they stay unread.`);
+      return reads;
+    } finally {
+      await fsp.rm(framesPath, { force: true }).catch(() => undefined);
+    }
   }
 
   /**

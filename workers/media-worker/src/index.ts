@@ -260,6 +260,7 @@ export {
   scanSubtitlePresence,
   scoreBand,
   showsText,
+  strokeTracker,
   subtitleEvents,
   PRESENCE_FPS,
   readBandFrames,

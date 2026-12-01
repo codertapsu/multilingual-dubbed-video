@@ -65,6 +65,7 @@ import { setLaneWaitReporter, type LaneWait } from '../engines/engineOwner.js';
 import { flaggedLinesWarning, MAX_HELD_LINES, timingConflictWarning } from './beforeVoicing.js';
 import {
   coverageWarnings,
+  PRESENCE_RULES,
   readPresenceReport,
   sameRead,
   speechWithSubtitles,
@@ -1921,6 +1922,7 @@ export class PipelineRunner {
       frames: read.frames,
       framesWithText: read.framesWithText,
       events: read.events.map((e) => ({ startMs: e.startMs - window.startMs, endMs: e.endMs - window.startMs })),
+      rules: PRESENCE_RULES,
     };
     await writeJsonAtomic(paths.subtitlePresenceJson, report);
     const onScreen = report.events.reduce((ms, e) => ms + (e.endMs - e.startMs), 0);

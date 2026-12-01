@@ -42,7 +42,18 @@ export interface SubtitlePresenceReport {
   framesWithText: number;
   /** In the transcript's time (the window's start is 0). */
   events: SubtitleSpan[];
+  /** The rules the subtitles were told apart by ({@link PRESENCE_RULES}); absent before 2. */
+  rules?: number;
 }
+
+/**
+ * The rules of the media worker's scan. 2: two subtitles in the same columns
+ * are told apart by their strokes (media-worker subtitlePresence.ts
+ * SAME_STROKES): about one subtitle in ten was hidden inside the one before
+ * it (finding #16b). A report saved by older rules is read again at the next
+ * speech-to-text, and its subtitles read again as their count changes.
+ */
+export const PRESENCE_RULES = 2;
 
 /** Picture detection's band is trusted from this confidence (its marks' threshold). */
 export const MIN_BAND_CONFIDENCE = 0.35;
@@ -59,10 +70,16 @@ export function subtitleBandFor(
   return undefined;
 }
 
-/** Whether a saved report read the same band over the same window. Pure. */
+/** Whether a saved report read the same band over the same window, by today's rules. Pure. */
 export function sameRead(report: SubtitlePresenceReport, band: { y: number; h: number }, window: SubtitlePresenceReport['window']): boolean {
   const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.002;
-  return close(report.band.y, band.y) && close(report.band.h, band.h) && report.window.startMs === window.startMs && report.window.endMs === window.endMs;
+  return (
+    report.rules === PRESENCE_RULES &&
+    close(report.band.y, band.y) &&
+    close(report.band.h, band.h) &&
+    report.window.startMs === window.startMs &&
+    report.window.endMs === window.endMs
+  );
 }
 
 /** The saved report, or undefined when there is none (or it is unreadable). */

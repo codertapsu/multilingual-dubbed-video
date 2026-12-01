@@ -33,6 +33,20 @@ const MIN_EDGES = 50;
 const MIN_COLUMNS = 10;
 /** Two frames show the same subtitle when their columns overlap this much (Jaccard). */
 const SAME_TEXT = 0.55;
+/**
+ * …and their stroke pixels this much (Jaccard), each text frame against the
+ * one before it. Columns alone held two subtitles of the same width as one:
+ * "老僧多谢" then "圣僧点化", 3 s with one empty frame between, read as
+ * neither (Tây Du Ký, 29:27; claude-dubber, 2026-12-01, finding #16b).
+ * Measured over 18 minutes of two series (2026-12-01): a frame of the same
+ * subtitle keeps 0.55 or more of the strokes of the frame before it (0.92
+ * while it fades in); every new subtitle looked at kept 0.34 or less. 23 of
+ * 266 and 27 of 255 subtitles were hidden that way, about one in ten, each
+ * read as the first of the two or, read in the empty frame between them, as
+ * nothing. A cut of the picture behind a subtitle can split it too (one in
+ * about 50 splits, at 0.37): it reads the same twice, which makes one line.
+ */
+const SAME_STROKES = 0.4;
 /** A subtitle may flicker off for this long and still be one. */
 const MAX_GAP_MS = 450;
 /** A subtitle is on screen for at least two frames: one is a flash of the picture. */
@@ -46,11 +60,19 @@ export interface BandScore {
   columns: number;
   /** Those columns, one bit each (for "is this the same subtitle"). */
   signature: Uint8Array;
+  /**
+   * The stroke pixels themselves, one bit each (2.5 KB a frame): compared
+   * with the text frame before, then dropped ({@link strokeTracker}).
+   */
+  strokes?: Uint8Array;
+  /** For a text frame: the share of its strokes and the previous text frame's in common ({@link SAME_STROKES}). */
+  strokesKept?: number;
 }
 
 /** Score one grey `width`×`height` strip (see the module doc). Pure. */
 export function scoreBand(frame: Uint8Array, width: number, height: number): BandScore {
   const signature = new Uint8Array(Math.ceil(width / 8));
+  const strokes = new Uint8Array(Math.ceil((width * height) / 8));
   let edges = 0;
   for (let y = 0; y < height; y++) {
     const row = y * width;
@@ -62,22 +84,55 @@ export function scoreBand(frame: Uint8Array, width: number, height: number): Ban
       if (left >= TEXT_STEP || right >= TEXT_STEP) {
         edges += 1;
         signature[x >> 3]! |= 1 << (x & 7);
+        const at = row + x;
+        strokes[at >> 3]! |= 1 << (at & 7);
       }
     }
   }
   let columns = 0;
-  for (const byte of signature) columns += bitCount(byte);
-  return { edges, columns, signature };
+  for (const byte of signature) columns += BITS[byte]!;
+  return { edges, columns, signature, strokes };
 }
 
-function bitCount(byte: number): number {
-  let n = byte;
+/** Set bits of each byte value. */
+const BITS = Uint8Array.from({ length: 256 }, (_, v) => {
+  let n = v;
   let c = 0;
   while (n) {
     n &= n - 1;
     c += 1;
   }
   return c;
+});
+
+/** Share of the bits two bit sets have in common (1 when both are empty). Pure. */
+function bitOverlap(a: Uint8Array, b: Uint8Array): number {
+  let both = 0;
+  let either = 0;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    both += BITS[x & y]!;
+    either += BITS[x | y]!;
+  }
+  return either === 0 ? 1 : both / either;
+}
+
+/**
+ * Each text frame's {@link BandScore.strokesKept}, worked out as the frames
+ * stream in: only the last text frame's strokes are kept, never every
+ * frame's (450 MB for ten hours). Returns the score to keep, without its
+ * strokes.
+ */
+export function strokeTracker(): (score: BandScore) => BandScore {
+  let last: Uint8Array | undefined;
+  return (score) => {
+    const { strokes, ...kept } = score;
+    if (!strokes || !showsText(score)) return kept;
+    const strokesKept = last ? bitOverlap(last, strokes) : 1;
+    last = strokes;
+    return { ...kept, strokesKept };
+  };
 }
 
 /** Whether a frame shows a subtitle. Pure. */
@@ -87,15 +142,7 @@ export function showsText(score: Pick<BandScore, 'edges' | 'columns'>): boolean 
 
 /** Share of the columns two frames have in common (1 when both are empty). Pure. */
 export function sameColumns(a: Uint8Array, b: Uint8Array): number {
-  let both = 0;
-  let either = 0;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i] ?? 0;
-    const y = b[i] ?? 0;
-    both += bitCount(x & y);
-    either += bitCount(x | y);
-  }
-  return either === 0 ? 1 : both / either;
+  return bitOverlap(a, b);
 }
 
 /** A subtitle on screen: from its first frame to the end of its last. */
@@ -107,8 +154,9 @@ export interface SubtitleEvent {
 /**
  * The subtitles in a run of scored frames (`frameMs` apart, in time order):
  * frames with text that follow each other (within {@link MAX_GAP_MS}) and keep
- * their columns are one subtitle; a new set of columns starts the next. A
- * subtitle seen in only one frame is dropped. Pure.
+ * their columns and their strokes are one subtitle; a new set of columns, or
+ * of strokes in the same columns, starts the next. A subtitle seen in only
+ * one frame is dropped. Pure.
  */
 export function subtitleEvents(frames: readonly { atMs: number; score: BandScore }[], frameMs: number): SubtitleEvent[] {
   const out: SubtitleEvent[] = [];
@@ -119,7 +167,12 @@ export function subtitleEvents(frames: readonly { atMs: number; score: BandScore
   };
   for (const { atMs, score } of frames) {
     if (!showsText(score)) continue;
-    if (open && atMs - open.lastMs <= MAX_GAP_MS && sameColumns(open.signature, score.signature) >= SAME_TEXT) {
+    if (
+      open &&
+      atMs - open.lastMs <= MAX_GAP_MS &&
+      sameColumns(open.signature, score.signature) >= SAME_TEXT &&
+      (score.strokesKept ?? 1) >= SAME_STROKES
+    ) {
       open.lastMs = atMs;
       open.frames += 1;
       // The widest view of the subtitle is the one to compare the next frame with.
@@ -316,12 +369,13 @@ export async function scanSubtitlePresence(input: SubtitlePresenceInput, opts: S
   const expected = endMs !== undefined ? Math.max(1, Math.round(((endMs - startMs) / 1000) * PRESENCE_FPS)) : undefined;
 
   const scored: { atMs: number; score: BandScore }[] = [];
+  const strokesOf = strokeTracker();
   let withText = 0;
   await streamFrames(
     args,
     PRESENCE_WIDTH * PRESENCE_HEIGHT,
     (frame, k) => {
-      const score = scoreBand(frame, PRESENCE_WIDTH, PRESENCE_HEIGHT);
+      const score = strokesOf(scoreBand(frame, PRESENCE_WIDTH, PRESENCE_HEIGHT));
       if (showsText(score)) withText += 1;
       scored.push({ atMs: Math.round(startMs + k * frameMs), score });
     },

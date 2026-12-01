@@ -329,3 +329,17 @@ ones, and what changed:
   (`activity/dubRuns.ts` `etaOf`, `etaSec` on `GET /queue`). Queued dubs show
   their place in line ("#2 in the queue"), not a time: inventing one without
   this machine's history would be worse than the honest ordinal.
+- A series part's time left is worked out step by step (`activity/eta.ts`
+  `stepEtaSeconds`): the running step at its own pace, each step after it at
+  what it took the series' other parts per minute of video (the median of the
+  eight latest that did it, `Orchestrator.learnStepPace`). The overall percent
+  counts each of the nine steps as a ninth, so drawn over the whole run the
+  pace of the translation, most of the work, was taken for every step to come:
+  Tây Du Ký part 1 read "about 6 h 38 min" an hour and a half from its end
+  (finding #19). What a step took is learned from what it worked (`workedMs`:
+  its waits for the card, `waitedMs`, left out; kept when a re-render skips the
+  step as done), and a step taken up after a pause counts for the share its
+  last stretch did (`resumedAtPercent`). Steps finished before `workedMs` was
+  kept count from their times, waits and all, only where no part measured the
+  step (`learnedPace`). A dub that is not a part, or a part whose series has
+  nothing to learn from yet, keeps the whole-run pace.

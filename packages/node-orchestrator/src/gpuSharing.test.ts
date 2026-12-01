@@ -182,6 +182,10 @@ describe('sharing the graphics card between dubs', () => {
     await s.runPipeline(p.id);
     await vi.waitFor(async () => expect((await store.getProject(p.id)).status).toBe('completed'), { timeout: 15_000 });
     expect(details).toEqual(['none', 'step-detail.gpu-wait-dub:Tập 7', 'none']);
+    // The wait is saved on the step: what a step takes is learned without it (finding #19).
+    const translated = (await store.getPipeline(p.id)).steps.find((st) => st.id === 'translation');
+    expect(translated?.waitedMs).toBeGreaterThanOrEqual(30);
+    expect(translated?.waitedMs).toBeLessThan(10_000);
   });
 
   it('through a GPU hold, a dub already on the card keeps it; sharing, one that has not used it yet waits', async () => {

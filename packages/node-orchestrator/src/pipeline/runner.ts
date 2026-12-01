@@ -804,7 +804,15 @@ export class PipelineRunner {
         // A step that does not use the graphics card lends it to the next dub
         // (or hands it on for good): the orchestrator knows which do.
         this.deps.gpuBreak?.({ before: stepId });
-        state = await transition(this.deps, state, stepId, 'running', { progressPercent: 0 });
+        // A step taken up after a pause kept the progress it had (shared
+        // pausePipelineState): this stretch does the rest, and what the step
+        // takes is learned from that (activity/eta.ts stepPaceOf).
+        const resumedAt =
+          stepState?.status === 'pending' && stepState.progressPercent > 0 && stepState.progressPercent < 100 ? stepState.progressPercent : undefined;
+        state = await transition(this.deps, state, stepId, 'running', {
+          progressPercent: 0,
+          ...(resumedAt !== undefined ? { resumedAtPercent: resumedAt } : {}),
+        });
         logger.info(`Step "${pipelineStepLabel(stepId)}" started.`);
 
         // Mid-step progress: re-emit the step as "running" with an updated
@@ -846,17 +854,34 @@ export class PipelineRunner {
         // (EngineManager.waitForLane), it says so, and what it was doing
         // comes back once it has the card. In the same line of writes as the
         // progress, so neither lands over the other.
+        // The time it waited is saved on the step (`waitedMs`): what a step
+        // takes is learned without it, and with two dubs taking turns on the
+        // card nearly every translation of a series waits.
         let waitShown = false;
         let detailBeforeWait: StepDetail | undefined;
+        let waitStartedAt: number | undefined;
+        let waitedMs = state.steps.find((s) => s.id === stepId)?.waitedMs ?? 0;
         setLaneWaitReporter((wait: LaneWait | undefined) => {
           if (options.signal.aborted || stepReturned) return;
           if (!wait && !waitShown) return;
-          if (wait && !waitShown) detailBeforeWait = state.steps.find((s) => s.id === stepId)?.detail;
+          if (wait && !waitShown) {
+            detailBeforeWait = state.steps.find((s) => s.id === stepId)?.detail;
+            waitStartedAt = Date.now();
+          }
+          if (!wait && waitStartedAt !== undefined) {
+            waitedMs += Date.now() - waitStartedAt;
+            waitStartedAt = undefined;
+          }
           waitShown = wait !== undefined;
+          const waited = waitedMs;
           const write = progressWrite.then(async () => {
             if (stepReturned || options.signal.aborted) return;
             const detail = wait ? await this.gpuWaitDetail(wait) : detailBeforeWait;
-            state = await transition(this.deps, state, stepId, 'running', { progressPercent: highPct, detail });
+            state = await transition(this.deps, state, stepId, 'running', {
+              progressPercent: highPct,
+              detail,
+              ...(wait ? {} : { waitedMs: waited }),
+            });
           });
           progressWrite = write.catch(() => undefined);
         });

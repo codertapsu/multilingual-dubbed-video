@@ -156,6 +156,17 @@ series' analysis detected speakers on the processor and the card sat idle
   failed first try, the lane went to the dub waiting behind.
 - Off, one heavy dub runs at a time as before, and a dub still hands the card
   on once no step left uses it.
+- **Sharing one loaded engine between two dubs was measured, and not built**
+  (claude-dubber's finding #11, 2026-12-01). A second dub at the same step and
+  model waits for the first one's GPU chain, up to 1–2 h, and could instead
+  send its requests to the server already loaded. TranslateGemma 27B on an
+  RTX 3050 (8 GB, partly on the processor, 6 threads), 16 real lines:
+  - 4 slots with 4 requests at once, as one dub sends them: 3.05 tokens/s in
+    all.
+  - 8 slots with 8 at once, as two dubs sharing it would: 3.35 tokens/s.
+
+  That is 10 % more in all, while each dub ran at 55 % of its speed. The
+  second dub waits its turn instead.
 
 ### Another app's hold on the graphics card
 

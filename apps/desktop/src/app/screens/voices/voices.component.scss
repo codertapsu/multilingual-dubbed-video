@@ -19,6 +19,13 @@
   }
 }
 
+/* A card's title with its actions at the other end, wrapping when narrow.
+   These rows lacked the `row` class, so "My voices" had its buttons under
+   its title instead of beside it. */
+.row-between {
+  flex-wrap: wrap;
+}
+
 .engines {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
@@ -127,18 +134,21 @@
   }
 }
 
+/* The voices in columns on a wide window: hundreds of them in one column,
+   each a name on the left and its licence across the screen, was a long
+   scroll on a monitor with room for three. */
 .voices {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr));
+  gap: 0.5rem 0.75rem;
 }
 
 .voice {
   display: grid;
-  grid-template-columns: auto auto 1fr auto 9rem;
+  grid-template-columns: auto auto minmax(0, 1fr) auto 9rem;
   align-items: center;
   gap: 0.6rem;
   padding: 0.55rem 0.75rem;
@@ -152,7 +162,7 @@
 }
 
 .voice.profile {
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .who {
@@ -229,6 +239,7 @@
 }
 /* "No suggestion": information under the voice, not an error banner. */
 .note {
+  max-width: none;
   margin: 0;
   padding: var(--vd-sp-1) var(--vd-sp-2);
   border-left: 3px solid var(--vd-info);
@@ -240,10 +251,12 @@
   color: var(--vd-warning, #92400e);
 }
 
-/* The lead voices: men and women side by side, three places each, in order. */
+/* The lead voices: men and women side by side, three places each, in order.
+   A list of names needs no more than ~460px: a full-width window made each
+   menu 1,100px wide. */
 .leads-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 460px));
   gap: var(--vd-sp-3) var(--vd-sp-5);
 }
 .lead-column {

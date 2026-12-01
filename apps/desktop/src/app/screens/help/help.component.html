@@ -1,190 +1,199 @@
 <section class="page stack">
-  <header>
-    <h1>{{ 'help.title' | translate }}</h1>
-    <p class="muted">{{ 'help.subtitle' | translate }}</p>
+  <header class="page-head">
+    <div>
+      <h1>{{ 'help.title' | translate }}</h1>
+      <p class="muted">{{ 'help.subtitle' | translate }}</p>
+    </div>
   </header>
 
   <vd-error-banner [error]="error()" (dismiss)="dismissError()" />
 
-  <!-- ===================== Check my setup ===================== -->
-  <div class="card stack">
-    <div class="row row-between">
-      <h2>{{ 'help.selfcheck' | translate }}</h2>
-      <button type="button" class="btn btn-sm" (click)="runPreflight()" [disabled]="preflightLoading()">
-        {{ (preflightLoading() ? 'help.checking' : 'help.recheck') | translate }}
-      </button>
-    </div>
-    <p class="hint">{{ 'help.selfcheck-hint' | translate }}</p>
+  <!-- Two columns on a wide window: the checks on the left, the ways to get help on the right. -->
+  <div class="page-columns help-columns">
+    <div class="page-column">
+      <!-- ===================== Check my setup ===================== -->
+      <div class="card stack">
+        <div class="row row-between">
+          <h2>{{ 'help.selfcheck' | translate }}</h2>
+          <button type="button" class="btn btn-sm" (click)="runPreflight()" [disabled]="preflightLoading()">
+            {{ (preflightLoading() ? 'help.checking' : 'help.recheck') | translate }}
+          </button>
+        </div>
+        <p class="hint">{{ 'help.selfcheck-hint' | translate }}</p>
 
-    <!-- One line first: all good, something to look at, or problems. -->
-    @if (summary(); as s) {
-      <div class="summary" [attr.data-tone]="s.tone" role="status">
-        <span class="check-icon" aria-hidden="true">
-          @switch (s.tone) {
-            @case ('ok') { ✓ }
-            @case ('warn') { ! }
-            @case ('fail') { ✕ }
-          }
-        </span>
-        <span class="check-body">
-          <strong>
-            @switch (s.tone) {
-              @case ('ok') { {{ 'help.summary-ok' | translate }} }
-              @case ('warn') { {{ (s.warnings === 1 ? 'help.summary-warn-one' : 'help.summary-warn-many') | translate: { n: s.warnings } }} }
-              @case ('fail') { {{ (s.problems === 1 ? 'help.summary-fail-one' : 'help.summary-fail-many') | translate: { n: s.problems } }} }
-            }
-          </strong>
-          <span>{{ (s.tone === 'ok' ? 'help.summary-ok-hint' : 'help.summary-todo-hint') | translate }}</span>
-        </span>
-      </div>
-    }
-
-    @if (preflight()) {
-      <ul class="check-list" role="list">
-        @for (check of checks(); track check.id) {
-          <li class="check-row" [attr.data-status]="check.status">
+        <!-- One line first: all good, something to look at, or problems. -->
+        @if (summary(); as s) {
+          <div class="summary" [attr.data-tone]="s.tone" role="status">
             <span class="check-icon" aria-hidden="true">
-              @switch (check.status) {
+              @switch (s.tone) {
                 @case ('ok') { ✓ }
                 @case ('warn') { ! }
                 @case ('fail') { ✕ }
               }
             </span>
             <span class="check-body">
-              <span class="check-label">{{ check.nameKey ? (check.nameKey | translate) : check.label }}</span>
-              @if (check.status !== 'ok' && (check.fixKey || check.remediation)) {
-                <span class="check-remedy">
-                  <span class="label">{{ 'help.what-to-do' | translate }}</span>
-                  {{ check.fixKey ? (check.fixKey | translate) : check.remediation }}
-                </span>
-              }
+              <strong>
+                @switch (s.tone) {
+                  @case ('ok') { {{ 'help.summary-ok' | translate }} }
+                  @case ('warn') { {{ (s.warnings === 1 ? 'help.summary-warn-one' : 'help.summary-warn-many') | translate: { n: s.warnings } }} }
+                  @case ('fail') { {{ (s.problems === 1 ? 'help.summary-fail-one' : 'help.summary-fail-many') | translate: { n: s.problems } }} }
+                }
+              </strong>
+              <span>{{ (s.tone === 'ok' ? 'help.summary-ok-hint' : 'help.summary-todo-hint') | translate }}</span>
             </span>
-            <span class="badge" [class.badge-completed]="check.status === 'ok'" [class.badge-warning]="check.status === 'warn'" [class.badge-failed]="check.status === 'fail'">
-              @switch (check.status) {
-                @case ('ok') { {{ 'help.state-ok' | translate }} }
-                @case ('warn') { {{ 'help.state-warn' | translate }} }
-                @case ('fail') { {{ 'help.state-fail' | translate }} }
-              }
-            </span>
-          </li>
+          </div>
         }
-      </ul>
-      <!-- What the backend said, word for word: support asks for exactly this. -->
-      <details class="tech">
-        <summary>{{ 'help.technical' | translate }}</summary>
-        <dl class="tech-list mono">
-          @for (check of checks(); track check.id) {
-            <dt>{{ check.label }} · {{ check.status }}</dt>
-            <dd>
-              {{ check.detail ?? '' }}
-              @if (check.remediation) {
-                <div>{{ check.remediation }}</div>
+
+        @if (preflight()) {
+          <ul class="check-list" role="list">
+            @for (check of checks(); track check.id) {
+              <li class="check-row" [attr.data-status]="check.status">
+                <span class="check-icon" aria-hidden="true">
+                  @switch (check.status) {
+                    @case ('ok') { ✓ }
+                    @case ('warn') { ! }
+                    @case ('fail') { ✕ }
+                  }
+                </span>
+                <span class="check-body">
+                  <span class="check-label">{{ check.nameKey ? (check.nameKey | translate) : check.label }}</span>
+                  @if (check.status !== 'ok' && (check.fixKey || check.remediation)) {
+                    <span class="check-remedy">
+                      <span class="label">{{ 'help.what-to-do' | translate }}</span>
+                      {{ check.fixKey ? (check.fixKey | translate) : check.remediation }}
+                    </span>
+                  }
+                </span>
+                <span class="badge" [class.badge-completed]="check.status === 'ok'" [class.badge-warning]="check.status === 'warn'" [class.badge-failed]="check.status === 'fail'">
+                  @switch (check.status) {
+                    @case ('ok') { {{ 'help.state-ok' | translate }} }
+                    @case ('warn') { {{ 'help.state-warn' | translate }} }
+                    @case ('fail') { {{ 'help.state-fail' | translate }} }
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+          <!-- What the backend said, word for word: support asks for exactly this. -->
+          <details class="tech">
+            <summary>{{ 'help.technical' | translate }}</summary>
+            <dl class="tech-list mono">
+              @for (check of checks(); track check.id) {
+                <dt>{{ check.label }} · {{ check.status }}</dt>
+                <dd>
+                  {{ check.detail ?? '' }}
+                  @if (check.remediation) {
+                    <div>{{ check.remediation }}</div>
+                  }
+                </dd>
               }
-            </dd>
+            </dl>
+          </details>
+        } @else if (preflightLoading()) {
+          <p class="muted">{{ 'help.checking' | translate }}</p>
+        } @else {
+          <p class="muted">{{ 'help.selfcheck-unavailable' | translate }}</p>
+        }
+      </div>
+
+      <!-- ===================== Services ===================== -->
+      <div class="card stack">
+        <h2>{{ 'help.services' | translate }}</h2>
+        <p class="hint">{{ 'help.services-hint' | translate }}</p>
+        @if (services().length > 0) {
+          <ul class="check-list" role="list">
+            @for (row of services(); track row.id) {
+              <li class="check-row" [attr.data-status]="row.available ? 'ok' : 'fail'">
+                <span class="check-icon" aria-hidden="true">{{ row.available ? '✓' : '✕' }}</span>
+                <span class="check-body">
+                  <span class="check-label">{{ row.nameKey ? (row.nameKey | translate) : row.id }}</span>
+                  @if (!row.available) {
+                    <span class="check-remedy">
+                      <span class="label">{{ 'help.what-to-do' | translate }}</span>
+                      {{ (row.kind === 'tool' ? 'help.fix.tools' : 'help.fix.service') | translate }}
+                    </span>
+                  }
+                </span>
+                <!-- A service runs or not; FFmpeg is a tool, which is there or not. -->
+                <span class="badge" [class.badge-completed]="row.available" [class.badge-failed]="!row.available">
+                  @if (row.kind === 'tool') {
+                    {{ (row.available ? 'help.tool-ready' : 'help.tool-missing') | translate }}
+                  } @else {
+                    {{ (row.available ? 'help.service-running' : 'help.service-down') | translate }}
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+          <details class="tech">
+            <summary>{{ 'help.technical' | translate }}</summary>
+            <dl class="tech-list mono">
+              @for (row of services(); track row.id) {
+                <dt>{{ row.id }} · {{ row.available ? '✓' : '✕' }}</dt>
+                <dd>{{ row.detail ?? '' }}</dd>
+              }
+            </dl>
+          </details>
+        } @else {
+          <p class="muted">{{ 'help.services-unavailable' | translate }}</p>
+        }
+      </div>
+    </div>
+
+    <div class="page-column">
+      <!-- ===================== Use from Claude ===================== -->
+      <div class="card stack">
+        <h2>{{ 'help.claude-heading' | translate }}</h2>
+        <p class="hint">{{ 'help.claude-body' | translate }}</p>
+        <div class="row">
+          <a routerLink="/claude" class="btn">{{ 'help.claude-open' | translate }}</a>
+        </div>
+      </div>
+
+      <!-- ===================== Report a problem ===================== -->
+      <!-- The app's own health and evidence, and a support bundle to send (diagnostics/). -->
+      <div class="card stack" id="diagnostics">
+        <h2>{{ 'diagnostics.heading' | translate }}</h2>
+        <p class="hint muted">{{ 'diagnostics.intro' | translate }}</p>
+        <vd-diagnostics-panel />
+      </div>
+
+      <div class="card stack">
+        <h2>{{ 'help.report' | translate }}</h2>
+        <p class="hint">{{ 'help.report-hint' | translate }}</p>
+        <dl class="about-grid">
+          <dt>{{ 'help.version' | translate }}</dt>
+          <dd class="mono">{{ appVersion() ?? ('help.version-unknown' | translate) }}</dd>
+          @if (storage(); as st) {
+            <dt>{{ 'help.data-folder' | translate }}</dt>
+            <dd class="mono">{{ st.root }}</dd>
           }
         </dl>
-      </details>
-    } @else if (preflightLoading()) {
-      <p class="muted">{{ 'help.checking' | translate }}</p>
-    } @else {
-      <p class="muted">{{ 'help.selfcheck-unavailable' | translate }}</p>
-    }
-  </div>
-
-  <!-- ===================== Services ===================== -->
-  <div class="card stack">
-    <h2>{{ 'help.services' | translate }}</h2>
-    <p class="hint">{{ 'help.services-hint' | translate }}</p>
-    @if (services().length > 0) {
-      <ul class="check-list" role="list">
-        @for (row of services(); track row.id) {
-          <li class="check-row" [attr.data-status]="row.available ? 'ok' : 'fail'">
-            <span class="check-icon" aria-hidden="true">{{ row.available ? '✓' : '✕' }}</span>
-            <span class="check-body">
-              <span class="check-label">{{ row.nameKey ? (row.nameKey | translate) : row.id }}</span>
-              @if (!row.available) {
-                <span class="check-remedy">
-                  <span class="label">{{ 'help.what-to-do' | translate }}</span>
-                  {{ (row.kind === 'tool' ? 'help.fix.tools' : 'help.fix.service') | translate }}
-                </span>
-              }
-            </span>
-            <!-- A service runs or not; FFmpeg is a tool, which is there or not. -->
-            <span class="badge" [class.badge-completed]="row.available" [class.badge-failed]="!row.available">
-              @if (row.kind === 'tool') {
-                {{ (row.available ? 'help.tool-ready' : 'help.tool-missing') | translate }}
-              } @else {
-                {{ (row.available ? 'help.service-running' : 'help.service-down') | translate }}
-              }
-            </span>
-          </li>
+        <div class="row">
+          <button type="button" class="btn btn-primary" (click)="copyDiagnostics()">
+            {{ (copied() ? 'help.copied' : 'help.copy-diagnostics') | translate }}
+          </button>
+          <button type="button" class="btn" (click)="openTroubleshooting()">
+            {{ 'help.open-troubleshooting' | translate }}
+          </button>
+          <button type="button" class="btn" (click)="openIssueTracker()">
+            {{ 'help.report-issue' | translate }}
+          </button>
+        </div>
+        @if (manualCopy(); as diag) {
+          <label class="manual-copy">
+            <span class="hint">{{ 'help.copy-manual' | translate }}</span>
+            <textarea
+              id="help-diagnostics"
+              rows="10"
+              readonly
+              [value]="diag"
+              (focus)="selectAll($event)"
+            ></textarea>
+          </label>
         }
-      </ul>
-      <details class="tech">
-        <summary>{{ 'help.technical' | translate }}</summary>
-        <dl class="tech-list mono">
-          @for (row of services(); track row.id) {
-            <dt>{{ row.id }} · {{ row.available ? '✓' : '✕' }}</dt>
-            <dd>{{ row.detail ?? '' }}</dd>
-          }
-        </dl>
-      </details>
-    } @else {
-      <p class="muted">{{ 'help.services-unavailable' | translate }}</p>
-    }
-  </div>
-
-  <!-- ===================== Use from Claude ===================== -->
-  <div class="card stack">
-    <h2>{{ 'help.claude-heading' | translate }}</h2>
-    <p class="hint">{{ 'help.claude-body' | translate }}</p>
-    <div class="row">
-      <a routerLink="/claude" class="btn">{{ 'help.claude-open' | translate }}</a>
+        <p class="hint">{{ 'help.privacy' | translate }}</p>
+      </div>
     </div>
-  </div>
-
-  <!-- ===================== Report a problem ===================== -->
-  <!-- The app's own health and evidence, and a support bundle to send (diagnostics/). -->
-  <div class="card stack" id="diagnostics">
-    <h2>{{ 'diagnostics.heading' | translate }}</h2>
-    <p class="hint muted">{{ 'diagnostics.intro' | translate }}</p>
-    <vd-diagnostics-panel />
-  </div>
-
-  <div class="card stack">
-    <h2>{{ 'help.report' | translate }}</h2>
-    <p class="hint">{{ 'help.report-hint' | translate }}</p>
-    <dl class="about-grid">
-      <dt>{{ 'help.version' | translate }}</dt>
-      <dd class="mono">{{ appVersion() ?? ('help.version-unknown' | translate) }}</dd>
-      @if (storage(); as st) {
-        <dt>{{ 'help.data-folder' | translate }}</dt>
-        <dd class="mono">{{ st.root }}</dd>
-      }
-    </dl>
-    <div class="row">
-      <button type="button" class="btn btn-primary" (click)="copyDiagnostics()">
-        {{ (copied() ? 'help.copied' : 'help.copy-diagnostics') | translate }}
-      </button>
-      <button type="button" class="btn" (click)="openTroubleshooting()">
-        {{ 'help.open-troubleshooting' | translate }}
-      </button>
-      <button type="button" class="btn" (click)="openIssueTracker()">
-        {{ 'help.report-issue' | translate }}
-      </button>
-    </div>
-    @if (manualCopy(); as diag) {
-      <label class="manual-copy">
-        <span class="hint">{{ 'help.copy-manual' | translate }}</span>
-        <textarea
-          id="help-diagnostics"
-          rows="10"
-          readonly
-          [value]="diag"
-          (focus)="selectAll($event)"
-        ></textarea>
-      </label>
-    }
-    <p class="hint">{{ 'help.privacy' | translate }}</p>
   </div>
 </section>

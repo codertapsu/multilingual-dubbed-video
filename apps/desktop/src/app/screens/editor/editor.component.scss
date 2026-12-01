@@ -89,14 +89,18 @@
   color: var(--vd-text-muted);
 }
 
+/* The line list and the side panel grow with a wide window, up to a point,
+   and the preview keeps the rest: at a fixed 260px and 340px on a 2560px
+   screen every line was cut off after a few words while the preview had
+   nearly 2,000px. */
 .studio-main {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 340px;
+  grid-template-columns: clamp(260px, 17vw, 420px) minmax(0, 1fr) clamp(340px, 20vw, 480px);
 
   &.no-lines {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 20vw, 480px);
   }
 }
 

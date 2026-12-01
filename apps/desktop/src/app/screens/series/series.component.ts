@@ -51,9 +51,11 @@ interface PartEdit {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="page stack">
-      <div>
-        <h1>{{ view()?.name ?? '…' }}</h1>
-        <p class="muted">{{ 'series.subtitle' | translate }}</p>
+      <div class="page-head">
+        <div>
+          <h1>{{ view()?.name ?? '…' }}</h1>
+          <p class="muted">{{ 'series.subtitle' | translate }}</p>
+        </div>
       </div>
       <vd-error-banner [error]="error() ?? loadError()" (dismiss)="dismissError()" />
 
@@ -117,7 +119,7 @@ interface PartEdit {
             @if (v.state === 'review') {
               <p class="hint muted">{{ 'series.review-hint' | translate }}</p>
             }
-            <ol class="parts">
+            <ol class="parts" [class.reviewing]="v.state === 'review'">
               @for (r of rows(); track r.index) {
                 <li class="part stack-sm">
                   <div class="row head">
@@ -270,17 +272,36 @@ interface PartEdit {
   `,
   styles: [
     `
+      /* The parts as tiles across the card: a 24-part series was one column,
+         a screen and a half of scrolling with most of a wide window empty. */
       .parts {
+        list-style: none;
         margin: 0;
-        padding-left: var(--vd-sp-5);
-        display: flex;
-        flex-direction: column;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
         gap: var(--vd-sp-3);
+      }
+      /* In review the tiles hold the title and summary being written: wide
+         enough to see a summary's sentence while typing it. */
+      .parts.reviewing {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr));
+      }
+      .part {
+        min-width: 0;
+        padding: var(--vd-sp-3);
+        border: 1px solid var(--vd-border);
+        border-radius: var(--vd-radius-sm);
+        background: var(--vd-surface);
       }
       .head {
         align-items: center;
-        gap: var(--vd-sp-2);
+        gap: var(--vd-sp-1) var(--vd-sp-2);
         flex-wrap: wrap;
+      }
+      /* As tall as the start-time field, so part 1 (no field) lines up with the rest. */
+      .reviewing .head {
+        min-height: 38px;
       }
       .inline {
         align-items: center;

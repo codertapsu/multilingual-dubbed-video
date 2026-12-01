@@ -2,6 +2,11 @@
   display: block;
 }
 
+/* The list, which grows, takes the larger share of a wide window. */
+.download-columns {
+  --vd-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
 .preview {
   display: flex;
   align-items: flex-start;
@@ -178,8 +183,10 @@
   color: var(--vd-text-muted);
 }
 
-/* Closed, the sign-in card is one line: no room left around it. */
+/* Closed, the sign-in card is one line: no room left around it (the folded
+   content still took a stack gap under the line). */
 .session-card:not([open]) {
+  gap: 0;
   padding-top: var(--vd-sp-3);
   padding-bottom: var(--vd-sp-3);
 }

@@ -174,8 +174,11 @@ function fold(text: string): string {
         padding: 5px 8px;
         font-size: 0.85rem;
       }
+      /* Onto a second line rather than off the panel's edge: the Vietnamese
+         labels cut the last filter in half at 1280px. */
       .filters {
         display: flex;
+        flex-wrap: wrap;
       }
       .filters button {
         flex: 1 1 auto;

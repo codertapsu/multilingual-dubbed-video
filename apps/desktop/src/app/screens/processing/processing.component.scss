@@ -62,6 +62,7 @@
   padding-left: 1.2rem;
 }
 .step-error {
+  max-width: none;
   color: var(--vd-danger);
   background: var(--vd-danger-bg);
   border-radius: var(--vd-radius-sm);
@@ -69,6 +70,14 @@
   margin: 0;
   font-size: 0.85rem;
   white-space: pre-wrap;
+}
+
+/* Beside the steps on a wide window, the log has the height of the step list
+   to show its lines in, not a 280px slot under them. */
+@media (min-width: 1360px) {
+  .run-columns .log-panel {
+    max-height: min(66vh, 720px);
+  }
 }
 
 /* Log panel ------------------------------------------------------------ */
@@ -179,7 +188,10 @@
   min-width: 0;
 }
 .ready-path {
+  /* Spaced by CSS: Angular drops the space between two elements, which
+     printed "Saved at:C:\…". */
   .label {
+    margin-right: 0.35em;
     font-weight: 650;
     color: var(--vd-text-muted);
   }

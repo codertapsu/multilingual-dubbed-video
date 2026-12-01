@@ -2,9 +2,17 @@
   display: block;
 }
 
+/* Spaced by CSS: Angular drops the space between two elements, which
+   printed "Saved at:C:\…". */
 .label {
+  margin-right: 0.35em;
   font-weight: 650;
   color: var(--vd-text-muted);
+}
+
+/* The video takes the larger share of a wide window. */
+.export-columns {
+  --vd-columns: minmax(0, 3fr) minmax(0, 2fr);
 }
 
 .video-preview {
@@ -14,7 +22,9 @@
   border-radius: var(--vd-radius-sm);
 }
 
+/* A path, not prose: it keeps the card's width rather than the text measure. */
 .file-line {
+  max-width: none;
   margin: 0;
 
   .mono {
@@ -24,6 +34,7 @@
 
 /* No video yet, or one the in-app player cannot play: a calm note, not an error. */
 .soft-note {
+  max-width: none;
   margin: 0;
   padding: var(--vd-sp-3) var(--vd-sp-4);
   border: 1px dashed var(--vd-border-strong);

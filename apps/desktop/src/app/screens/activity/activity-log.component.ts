@@ -34,12 +34,12 @@ const POLL_MS = 4000;
   imports: [RouterLink, TranslatePipe, ErrorBannerComponent],
   template: `
     <section class="page stack">
-      <div class="row row-between">
+      <div class="page-head">
         <div>
           <h1>{{ (id() ? 'activity.page-title-project' : 'activity.page-title') | translate: { name: projectName() } }}</h1>
           <p class="muted">{{ (id() ? 'activity.page-intro-project' : 'activity.page-intro') | translate }}</p>
         </div>
-        <div class="row">
+        <div class="page-actions">
           @if (id(); as pid) {
             <a class="btn btn-ghost btn-sm" [routerLink]="['/project', pid, 'processing']">{{ 'activity.open-progress' | translate }}</a>
             <a class="btn btn-ghost btn-sm" [routerLink]="['/project', pid, 'editor']">{{ 'activity.open-editor' | translate }}</a>
@@ -107,13 +107,18 @@ const POLL_MS = 4000;
         align-items: center;
         font-size: 0.9rem;
       }
+      /* Newest first, in as many columns as the window holds. */
       .entries {
         list-style: none;
         margin: 0;
         padding: 0;
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr));
         gap: var(--vd-sp-3, 12px);
+      }
+      .entry {
+        min-width: 0;
+        padding: var(--vd-sp-4) var(--vd-sp-5);
       }
       .entry-head {
         display: flex;

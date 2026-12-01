@@ -6,9 +6,11 @@
       <span class="hint">{{ 'voices.from-new-project' | translate }}</span>
     </div>
   }
-  <header>
-    <h1>{{ 'voices.title' | translate }}</h1>
-    <p class="muted">{{ 'voices.subtitle' | translate }}</p>
+  <header class="page-head">
+    <div>
+      <h1>{{ 'voices.title' | translate }}</h1>
+      <p class="muted">{{ 'voices.subtitle' | translate }}</p>
+    </div>
   </header>
 
   <vd-error-banner [error]="error()" (dismiss)="error.set(null)" />
@@ -50,7 +52,7 @@
 
   <!-- ===================== My voices (cloning) ===================== -->
   <div class="card stack">
-    <div class="row-between">
+    <div class="row row-between">
       <h2>{{ 'voices.my-heading' | translate }}</h2>
       <div class="row">
         <button type="button" class="btn" (click)="cloneMode.set('import'); showClone.set(true)">{{ 'voices.my-import' | translate }}</button>
@@ -165,7 +167,7 @@
     <div class="engines">
       @for (engine of engines(); track engine.id) {
         <div class="engine" [class.engine-off]="!engine.available">
-          <div class="row-between">
+          <div class="row row-between">
             <strong>{{ engineName(engine.id) }}</strong>
             @if (engine.installed) {
               <span class="badge badge-completed">{{ 'voices.engine-ready' | translate }}</span>
@@ -297,7 +299,7 @@
       </label>
       <button type="button" class="btn btn-ghost btn-sm" (click)="clearFilters()">{{ 'voices.clear-filters' | translate }}</button>
     </div>
-    <div class="row-between">
+    <div class="row row-between">
       <span class="muted">{{ 'voices.count' | translate: { shown: visible().length, total: library().length } }}</span>
       <button type="button" class="btn btn-ghost btn-sm" (click)="showLicenseHelp.set(!showLicenseHelp())" [attr.aria-expanded]="showLicenseHelp()">
         {{ 'voices.license-help-toggle' | translate }}
@@ -400,7 +402,7 @@
             } @else if (!v.engineAvailable) {
               <span class="muted small">{{ 'voices.engine-unavailable' | translate }}</span>
             } @else if (v.kind === 'preset') {
-              <button type="button" class="btn btn-sm btn-primary" (click)="install(v)">
+              <button type="button" class="btn btn-sm btn-soft" (click)="install(v)">
                 @if (v.engine === 'piper' || v.engineInstalled) {
                   {{ 'voices.install' | translate }}
                 } @else {

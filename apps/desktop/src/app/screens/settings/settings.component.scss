@@ -3,13 +3,16 @@
 }
 
 // The navigation on the left, the open section on the right. The window's main
-// area scrolls (app.component), so the navigation sticks to its top.
+// area scrolls (app.component), so the navigation sticks to its top. A section
+// is a form: it keeps a readable width (across a 2560px window a setting's
+// control would sit 1,500px from its name), and the two are centred as one
+// block, so a wide window's extra room is an even margin.
 .settings-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: var(--vd-sp-5);
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: var(--vd-sp-5) var(--vd-sp-6);
   align-items: start;
-  max-width: 1180px;
+  max-width: calc(232px + var(--vd-sp-6) + var(--vd-width-form) + 2 * var(--vd-gutter));
 }
 
 .settings-side {

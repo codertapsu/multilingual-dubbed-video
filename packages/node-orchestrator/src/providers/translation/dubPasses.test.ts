@@ -74,6 +74,46 @@ describe('checkAndRepairLines (translation step)', () => {
   });
 });
 
+describe('a word the character sheet bans (finding #14)', () => {
+  const sheet = { bannedWords: ['tôi', 'bạn'], allowedPhrases: ['bạn bè'] };
+
+  it('repairs a line that says one, telling the model which; a repair that keeps it is refused', async () => {
+    const segments = [
+      line('seg_0001', '贫僧观道长', 'Tôi đây, đạo trưởng.', 0, 2000),
+      line('seg_0002', '你所谓的真经', 'Ý bạn là gì?', 2000, 3500),
+      line('seg_0003', '我的朋友', 'Bạn bè của ta.', 3500, 5000),
+    ];
+    const engine = chat((id) => (id === 'seg_0001' ? 'Bần tăng đây, đạo trưởng.' : 'Ý bạn là sao?'));
+    const out = await checkAndRepairLines({ ...zhVi, segments, documentContext: sheet }, engine);
+    // Only the two lines that use a banned word went to the model.
+    expect(engine.prompts.map((p) => p.match(/^seg_\d{4}/m)?.[0])).toEqual(['seg_0001', 'seg_0002']);
+    expect(engine.prompts[0]).toContain('rules out for this story ("tôi", "bạn")');
+    expect(out.segments.map((s) => s.translatedText)).toEqual(['Bần tăng đây, đạo trưởng.', 'Ý bạn là gì?', 'Bạn bè của ta.']);
+    expect(out.segments[0]!.qualityFlags).toBeUndefined();
+    expect(out.segments[1]!.qualityFlags).toEqual(['register']);
+    expect(out.segments[2]!.qualityFlags).toBeUndefined();
+  });
+
+  it('counts it before voicing, and the second try names the words at fault', async () => {
+    const lines = [line('seg_0001', '俺老猪往后', 'Tôi đi sau.')];
+    expect(linesFailingChecks(lines, zhVi)).toEqual([]);
+    const engine = chat(() => 'Lão Trư đi sau.');
+    const out = await retryFailingLines({ ...zhVi, segments: lines, documentContext: sheet }, engine);
+    expect(out.checked).toBe(1);
+    expect(engine.prompts[0]).toMatch(/words at fault: .*"tôi"/);
+    expect(out.repaired).toEqual([{ id: 'seg_0001', before: 'Tôi đi sau.', after: 'Lão Trư đi sau.' }]);
+  });
+
+  it('the review outcome flags a line that brings one back', () => {
+    const out = applyReviewOutcome(
+      [line('seg_0001', '你好', 'Chào ngươi.')],
+      { segments: [{ id: 'seg_0001', translatedText: 'Chào bạn.' }], changes: [] },
+      { ...zhVi, register: { banned: ['bạn'], allowed: [] } },
+    );
+    expect(out.segments[0]!.qualityFlags).toEqual(['register']);
+  });
+});
+
 describe('applyReviewOutcome (refine step)', () => {
   it('keeps locked lines verbatim and refreshes every line’s flags', () => {
     const segments = [

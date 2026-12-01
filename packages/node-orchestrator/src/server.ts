@@ -3960,7 +3960,21 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       try {
         const saved = await orchestrator.saveTranslationContext(req.params.id, req.body?.context ?? {});
         if (req.query?.applyToParts === 'true' || req.query?.applyToParts === '1') {
-          return { context: saved, parts: await forEachPart(req.params.id, (id) => orchestrator.saveTranslationContext(id, saved)) };
+          // A part waiting in the queue takes the sheet where it waits: a part
+          // reads it when its text steps start, never before. Skipped, a ban on
+          // "tôi" reached Tây Du Ký's queued parts only by pausing them
+          // (claude-dubber, 2026-12-01, finding #14). A running part is still
+          // left alone, and the answer says so.
+          const parts = await forEachPart(
+            req.params.id,
+            async (id) => {
+              const before = stableJson(await orchestrator.getTranslationContext(id));
+              const after = await orchestrator.saveTranslationContext(id, saved);
+              return stableJson(after) === before ? UNCHANGED : undefined;
+            },
+            { whileQueued: true },
+          );
+          return { context: saved, parts };
         }
         return { context: saved };
       } catch (err) {

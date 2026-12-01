@@ -712,6 +712,12 @@ export function buildContextHeader(args: {
     );
   }
   if (a?.pronounGuide) parts.push(`Pronouns/terms of address (follow strictly): ${a.pronounGuide}`);
+  // Said outright as well: with the guide alone, 1 line in 100 of a period
+  // drama still said "tôi" or "bạn" (Tây Du Ký, finding #14).
+  if (a?.bannedWords && a.bannedWords.length > 0) {
+    const allowed = a.allowedPhrases?.length ? ` (these phrases are fine: ${a.allowedPhrases.map((p) => `"${p}"`).join(', ')})` : '';
+    parts.push(`Never use these words in the translation, the story's register rules them out: ${a.bannedWords.map((w) => `"${w}"`).join(', ')}${allowed}`);
+  }
   if (args.previousPairs && args.previousPairs.length > 0) {
     parts.push(
       'Previous lines (already translated — continue their style, pronouns, and terminology):\n' +

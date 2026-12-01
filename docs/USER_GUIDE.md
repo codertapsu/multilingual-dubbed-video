@@ -199,7 +199,11 @@ drama's dub says "Điền Trung", for 田中), a line whose tone marks were drop
 a "thầy/cô" that offers two words, an untranslated line, and a name read
 character by character into something else for Vietnamese viewers (东洋, Japan,
 as "Đông Dương", which is Indochina; 香江 as "Hương Giang" instead of Hồng Kông;
-妈祖 as "Mã Tổ" or "Mẫu Tổ"). Names the world writes in Latin letters
+妈祖 as "Mã Tổ" or "Mẫu Tổ"), and a word the character sheet says to avoid in
+this story (**Words to avoid** in the editor's Project tab: in a period drama,
+"tôi" or "bạn" where the characters say "ta" and "ngươi"; **Fill in for a
+period drama (cổ trang)** adds the usual ones, with phrases such as "anh hùng"
+that hold one and are fine). Names the world writes in Latin letters
 (Eisenhower, Satan, Hiroshima, Nagasaki, the Zero fighter) are left as they
 are, and so is a line whose words need no mark ("Anh em xung quanh"). A failing line is repaired by the review model or the
 Gemma chat model during translation, and once more just before any voice is

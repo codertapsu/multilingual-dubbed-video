@@ -67,6 +67,15 @@ Module: `packages/node-orchestrator/src/providers/translation/translationContext
   (synopsis, pronoun/address plan, cast, glossary) with **Save** and
   **Save & re-translate** — fix "gọi 'thầy', xưng 'em'" once, apply it to the
   whole video. API: `GET/PUT /projects/:id/translation-context`.
+- **Words to avoid** (`bannedWords`, `allowedPhrases`; shared
+  `pipeline/register.ts`): the sheet can ban words outright. A pronoun guide in
+  the prompt alone left "tôi" and "bạn" in 4.1 % of Tây Du Ký part 1's lines
+  and, made stricter, still in 1.0 % of part 2's (claude-dubber, 2026-12-01).
+  The prompts list them, and a line that uses one is flagged `register` and
+  goes through the same repairs as a pinyin name. Words, not letters ("anh"
+  never matches in "thanh"); the allowed phrases, the cast's names and the
+  glossary's renderings excuse the words inside them ("anh minh", 英明, was a
+  false hit of a plain search). The editor offers the period drama's list.
 - **Fully-offline context-aware tiers** (both need a llama.cpp runtime pack +
   a `chat-gemma3-*` or `chat-gemma4-*` model pack — Gemma INSTRUCT, ungated
   ggml-org GGUFs, sha256-pinned; the largest installed wins (Gemma 4 packs are

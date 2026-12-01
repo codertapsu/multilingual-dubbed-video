@@ -16,7 +16,13 @@
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { languageSpeechRate, type TranscriptSegment, type TranslationDocContext } from '@videodubber/shared';
+import {
+  languageSpeechRate,
+  registerRulesOf,
+  type RegisterRules,
+  type TranscriptSegment,
+  type TranslationDocContext,
+} from '@videodubber/shared';
 import { writeJsonAtomic } from '../../workspace/projectStore.js';
 import type { PromptSegment } from './llmTranslationProvider.js';
 import { applySourceCorrections, type AnalysisAttempt } from './translationContext.js';
@@ -126,10 +132,26 @@ export async function updateTranslationReport(file: string, patch: Partial<Trans
 /** The chat a pass drives (a FallbackContextChat in production, a fake in tests). */
 export type PassChat = Pick<FallbackContextChat, 'chatComplete'>;
 
-/** Languages of the dub. */
+/** Languages of the dub, and the words its character sheet bans. */
 export interface DubLanguages {
   sourceLanguage: string;
   targetLanguage: string;
+  /** The sheet's bannedWords and allowed phrases (registerRulesOf); a pass with a sheet derives them itself. */
+  register?: RegisterRules;
+}
+
+/**
+ * The languages a pass checks its lines in, with the sheet's register rules.
+ * Every check of a pass must see the same rules: a repair judged without
+ * them would be kept with the banned word still in it (finding #14).
+ */
+function passLanguages(input: DubLanguages & { documentContext?: TranslationDocContext }): DubLanguages {
+  const register = input.register ?? registerRulesOf(input.documentContext);
+  return {
+    sourceLanguage: input.sourceLanguage,
+    targetLanguage: input.targetLanguage,
+    ...(register ? { register } : {}),
+  };
 }
 
 /** A line's neighbours as the rewrite prompts show them (2 before, 1 after). */
@@ -193,7 +215,7 @@ export async function checkAndRepairLines(
   chat: PassChat | undefined,
   signal?: AbortSignal,
 ): Promise<RepairPassResult> {
-  const languages = { sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage };
+  const languages = passLanguages(input);
   const textOf = (s: TranscriptSegment): string => (s.translatedText ?? '').trim();
   const check = (s: TranscriptSegment, text: string): QualityFlag[] =>
     checkDubLine(text, { sourceText: s.sourceText, ...languages });
@@ -216,7 +238,7 @@ export async function checkAndRepairLines(
         id: s.id,
         sourceText: s.sourceText,
         currentText: textOf(s),
-        problem: describeFlags(check(s, textOf(s)), input.targetLanguage),
+        problem: describeFlags(check(s, textOf(s)), input.targetLanguage, languages.register),
         ...(s.speakerId ? { speakerId: s.speakerId } : {}),
         ...(budget ? { target: budget.target, max: budget.max, unit: budget.unit } : {}),
         ...neighboursOf(timed, i, textOf),
@@ -349,7 +371,7 @@ export async function retryFailingLines(
   chat: PassChat | undefined,
   signal?: AbortSignal,
 ): Promise<RetryPassResult> {
-  const languages = { sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage };
+  const languages = passLanguages(input);
   const textOf = (s: TranscriptSegment): string => (s.translatedText ?? '').trim();
   const check = (s: TranscriptSegment, text: string): QualityFlag[] =>
     checkDubLine(text, { sourceText: s.sourceText, ...languages });
@@ -378,7 +400,7 @@ export async function retryFailingLines(
           id: s.id,
           sourceText: s.sourceText,
           currentText: text,
-          problem: describeFlags(flags, input.targetLanguage),
+          problem: describeFlags(flags, input.targetLanguage, languages.register),
           ...(atFault.length > 0 ? { atFault } : {}),
           ...(names.length > 0 ? { names } : {}),
           ...(earlier.length > 0 ? { tried: earlier } : {}),
@@ -572,7 +594,7 @@ export async function shortenOverflowingLines(
   chat: PassChat,
   signal?: AbortSignal,
 ): Promise<ShortenOutcome> {
-  const languages = { sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage };
+  const languages = passLanguages(input);
   const indexOf = new Map(input.segments.map((s, i) => [s.id, i]));
   const text = new Map(input.segments.map((s) => [s.id, (s.translatedText ?? s.sourceText ?? '').trim()]));
   const original = new Map(text);
@@ -698,7 +720,7 @@ export async function tightenOneLine(
   chat: PassChat,
   signal?: AbortSignal,
 ): Promise<TightenOutcome> {
-  const languages = { sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage };
+  const languages = passLanguages(input);
   const index = input.segments.findIndex((s) => s.id === input.segmentId);
   const seg = input.segments[index];
   if (!seg) return { text: '', shortened: false, reason: 'segment not found' };

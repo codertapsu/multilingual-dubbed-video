@@ -18,6 +18,7 @@ export const LINE_FLAG_WORDS: Readonly<Record<LineQualityFlag, string>> = {
   'no-diacritics': 'no diacritics',
   alternatives: '"/" alternatives',
   'wrong-name': 'a name read as something else',
+  register: 'a word the character sheet bans',
 };
 
 /**

@@ -217,7 +217,10 @@ lost 64 minutes of dialogue in 36 such stretches before this.
 
 **Lines that fail the checks get a second try before voicing** (end of the refine step,
 `dubPasses.retryFailingLines`): told the words at fault and the sheet's names, never touching a
-locked line or a song. What still fails is a `lines-flagged` warning; `holdFlaggedLines` stops the
+locked line or a song. The sheet's `bannedWords` are a check too (`register`, shared
+`pipeline/register.ts`: whole words, excused inside `allowedPhrases`, cast names and glossary
+renderings): every check of a pass must see them, so a pass derives them from its sheet
+(`passLanguages`), or a repair judged without them keeps the banned word. What still fails is a `lines-flagged` warning; `holdFlaggedLines` stops the
 run there (`PipelineState.heldLines`), and continuing voices the lines as they are. A flagged line
 stays visible until it is rewritten or locked ("Keep as is"; a locked line is the user's): shared
 `pipeline/lineIssues.ts` is the one rule (`isFlaggedLine`), read from the files through an mtime

@@ -2145,7 +2145,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Transcript and translation',
       description:
-        'The lines of a project: id, time slot (a series part\'s times are its own: 0 is its window\'s start, which get_series shows), spoken-length budget for the dub language ("≤13 syllables (aim 11)", at the voice\'s measured pace, counting up to a second of the pause after the line), the original text and (=>) the translation with its length in [brackets], and how the dub fits ("fit 1.20x ok", "timing-conflict"). "NEEDS FIX" marks lines the app\'s checks rejected (foreign script, a pinyin or rōmaji name, "a/b" alternatives, no diacritics, a name read as something else). filter="attention" lists only lines that need work: untranslated, flagged, over budget, out of time, or with out-of-date voices. "SONG" marks a line kept as the original song (no voice; mark_song), "SONG?" one the app suggests is sung (never applied by itself); filter="songs" lists both. Pages through long videos with offset/limit.',
+        'The lines of a project: id, time slot (a series part\'s times are its own: 0 is its window\'s start, which get_series shows), spoken-length budget for the dub language ("≤13 syllables (aim 11)", at the voice\'s measured pace, counting up to a second of the pause after the line), the original text and (=>) the translation with its length in [brackets], and how the dub fits ("fit 1.20x ok", "timing-conflict"). "NEEDS FIX" marks lines the app\'s checks rejected (foreign script, a pinyin or rōmaji name, "a/b" alternatives, no diacritics, a name read as something else, "register": a word the character sheet bans, see set_translation_context bannedWords). filter="attention" lists only lines that need work: untranslated, flagged, over budget, out of time, or with out-of-date voices. "SONG" marks a line kept as the original song (no voice; mark_song), "SONG?" one the app suggests is sung (never applied by itself); filter="songs" lists both. Pages through long videos with offset/limit.',
       inputSchema: z.object({
         projectId: z.string(),
         offset: z.number().int().min(0).default(0),
@@ -2763,7 +2763,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Write the character sheet',
       description:
-        'Set the synopsis, cast, glossary, forms-of-address plan and/or source corrections. Given fields replace the old ones; omitted fields are kept. Map each detected speaker to its character with cast[].speakerId ("SPEAKER_03"): the speaker ids decide the forms of address in the translation. corrections fix what speech-to-text mishears before translating ({heard:"枪人", is:"羌人"}). Does not re-translate by itself: redo from the translation step (start_dubbing fromStep="translation"). On a series, applyToParts=true saves it on every part too.',
+        'Set the synopsis, cast, glossary, forms-of-address plan, banned words and/or source corrections. Given fields replace the old ones; omitted fields are kept. Map each detected speaker to its character with cast[].speakerId ("SPEAKER_03"): the speaker ids decide the forms of address in the translation. corrections fix what speech-to-text mishears before translating ({heard:"枪人", is:"羌人"}). bannedWords are words the dub must never use in this story (a period drama: "tôi", "bạn", "anh", "em"): the prompts are told, and a line using one outside allowedPhrases, the cast\'s names and the glossary is flagged NEEDS FIX (register) and repaired before voicing. Does not re-translate by itself: redo from the translation step (start_dubbing fromStep="translation"), or from "refine" to only check and repair the lines already translated against new bannedWords. On a series, applyToParts=true saves it on every part too, parts waiting in the queue included (where they wait); a part being dubbed is skipped, with the reason.',
       inputSchema: z.object({
         projectId: z.string(),
         synopsis: z.string().optional(),
@@ -2785,6 +2785,14 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         glossary: z.array(z.object({ source: z.string(), target: z.string() })).optional(),
         pronounGuide: z.string().optional().describe('Who calls whom what, e.g. "Ngộ Không xưng ta, gọi Bát Giới là ngươi".'),
         corrections: z.array(z.object({ heard: z.string(), is: z.string() })).optional().describe('Source text fixes applied before translating: what was heard -> what is said.'),
+        bannedWords: z
+          .array(z.string())
+          .optional()
+          .describe('Words or phrases the dub must not use in this story, matched as whole words, case aside: for a Vietnamese period drama (cổ trang) "tôi", "chúng tôi", "bạn", "các bạn", "anh", "em", "chị", "cậu", "chúng mày". [] removes them all.'),
+        allowedPhrases: z
+          .array(z.string())
+          .optional()
+          .describe('Phrases that hold a banned word and are fine: "anh hùng", "anh minh", "tôi luyện", "bề tôi", "bạn bè". The cast\'s names and the glossary\'s renderings are allowed without being listed.'),
         applyToParts: z.boolean().default(false),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -2795,16 +2803,16 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
       const { context } = await api.get<{ context: TranslationDocContext | null }>(url, { signal });
       const next: TranslationDocContext = { ...(context ?? {}) };
       for (const [k, v] of Object.entries(fields)) if (v !== undefined) (next as Record<string, unknown>)[k] = v;
-      const res = await api.put<{ parts?: { projectId: string; index: number; ok: boolean; skipped?: string; error?: string }[] }>(
-        `${url}${applyToParts ? '?applyToParts=true' : ''}`,
-        { context: next },
-        { signal },
-      );
+      const res = await api.put<{
+        parts?: { projectId: string; index: number; ok: boolean; queued?: boolean; unchanged?: boolean; skipped?: string; error?: string }[];
+      }>(`${url}${applyToParts ? '?applyToParts=true' : ''}`, { context: next }, { signal });
       if (res?.parts) {
         const changed = res.parts.filter((p) => p.ok);
+        const queued = res.parts.filter((p) => p.ok && p.queued && !p.unchanged);
         return text(
           [
             `Saved the character sheet on the series and ${changed.length} of ${res.parts.length} part(s).`,
+            ...(queued.length > 0 ? [`Saved where they wait in the queue: part(s) ${queued.map((p) => p.index).join(', ')}.`] : []),
             ...res.parts.filter((p) => !p.ok).map((p) => `- part ${p.index} (${p.projectId}): ${p.skipped ? `skipped, ${p.skipped}` : `failed: ${p.error ?? '?'}`}`),
             'Parts not translated yet use it when they translate. To apply it to a translated part, redo that part from "translation" (start_dubbing projectId=<part> fromStep="translation").',
           ].join('\n'),

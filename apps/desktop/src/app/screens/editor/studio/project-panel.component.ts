@@ -46,24 +46,8 @@ import { castNoteShownElsewhere, describeCastNote } from './notes';
 import { formatTimecode } from '../../../core/util/format';
 import { SongsPanelComponent } from './songs-panel.component';
 import { handLockedCount, retranslates } from './redub';
+import { ctxFromDraft, emptyCtxDraft, toCtxDraft, withPeriodDrama, type CtxDraft } from './sheet-draft';
 import { StudioStore } from './studio.store';
-
-/** Fully-populated editable copy of the translation character sheet. */
-interface CtxDraft {
-  synopsis: string;
-  pronounGuide: string;
-  cast: { name: string; role: string }[];
-  glossary: { source: string; target: string }[];
-}
-
-function toCtxDraft(ctx: TranslationDocContext): CtxDraft {
-  return {
-    synopsis: ctx.synopsis ?? '',
-    pronounGuide: ctx.pronounGuide ?? '',
-    cast: (ctx.cast ?? []).map((c) => ({ name: c.name, role: c.role ?? '' })),
-    glossary: (ctx.glossary ?? []).map((g) => ({ source: g.source, target: g.target })),
-  };
-}
 
 /**
  * Translation engines that ignore the translation-context sheet: Argos and
@@ -375,6 +359,8 @@ export class ProjectPanelComponent implements OnInit, OnDestroy {
 
   // -------- character sheet --------
   protected readonly ctxDraft = signal<CtxDraft | null>(null);
+  /** A Vietnamese dub is offered the period drama's banned words (cổ trang: "ta", never "tôi"). */
+  protected readonly periodDramaOffered = computed(() => /^vi\b/i.test(this.draft()?.targetLanguage ?? ''));
   readonly ctxDirty = signal(false);
   /**
    * The app tried to build the character sheet and failed (the model and why).
@@ -691,7 +677,13 @@ export class ProjectPanelComponent implements OnInit, OnDestroy {
 
   // ---------------- character sheet ----------------
   protected createCtxSheet(): void {
-    this.ctxDraft.set({ synopsis: '', pronounGuide: '', cast: [{ name: '', role: '' }], glossary: [] });
+    this.ctxDraft.set(emptyCtxDraft());
+    this.ctxDirty.set(true);
+  }
+
+  /** "Fill in for a period drama": the modern forms of address to avoid, and the phrases that hold them. */
+  protected ctxFillPeriodDrama(): void {
+    this.ctxDraft.update((d) => (d ? withPeriodDrama(d) : d));
     this.ctxDirty.set(true);
   }
 
@@ -726,12 +718,7 @@ export class ProjectPanelComponent implements OnInit, OnDestroy {
     if (retranslate && !(await this.confirmRedub('translation'))) return;
     this.ctxSaving.set(true);
     try {
-      const ctx: TranslationDocContext = {
-        synopsis: draft.synopsis,
-        pronounGuide: draft.pronounGuide,
-        cast: draft.cast.filter((c) => c.name.trim().length > 0),
-        glossary: draft.glossary.filter((g) => g.source.trim().length > 0),
-      };
+      const ctx: TranslationDocContext = ctxFromDraft(draft);
       const { context } = await this.ipc.saveTranslationContext(this.store.projectId(), ctx);
       this.ctxDraft.set(toCtxDraft(context));
       this.ctxDirty.set(false);

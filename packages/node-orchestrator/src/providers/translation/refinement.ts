@@ -25,6 +25,7 @@
 import {
   AppErrorException,
   normalizeLanguageCode,
+  registerRulesOf,
   type TranslationDocContext,
   type TranslationInput,
   type TranslationResult,
@@ -413,6 +414,10 @@ export async function reviewTranslations(
     analysisAttempts = sheet.attempts;
     analysis = generated;
   }
+  // The lines are checked against the words the sheet bans ("tôi" in a period
+  // drama, finding #14): a review that brings one back is refused.
+  const register = registerRulesOf(analysis);
+  const checks = { ...languages, ...(register ? { register } : {}) };
 
   const timed = withFitWindows(input.segments);
   const batches = planContextBatches(timed, {
@@ -498,7 +503,7 @@ export async function reviewTranslations(
         } else if (/^zh/i.test(source) && /^vi/i.test(target) && swapsThirdPersonForYou(seg.sourceText, current, reviewed)) {
           rejected.push({ id: seg.id, proposed: reviewed, reason: 'turns a third-person reference (他/她) into "you"' });
         } else {
-          const ctx = { sourceText: seg.sourceText, ...languages };
+          const ctx = { sourceText: seg.sourceText, ...checks };
           const newFlags = checkDubLine(reviewed, ctx);
           const oldFlags = checkDubLine(current, ctx);
           const budget = segmentFitBudget(seg, target, input.perSecond);
@@ -510,7 +515,7 @@ export async function reviewTranslations(
             rejected.push({
               id: seg.id,
               proposed: reviewed,
-              reason: `fails line checks: ${describeFlags(added.length > 0 ? added : newFlags, target)}`,
+              reason: `fails line checks: ${describeFlags(added.length > 0 ? added : newFlags, target, register)}`,
             });
           } else if (grewTooLong(current, reviewed, target, budget?.max)) {
             rejected.push({
@@ -553,7 +558,7 @@ export async function reviewTranslations(
     const segById = new Map(timed.map((s) => [s.id, s]));
     const draftUnusable = (id: string): boolean => {
       const s = segById.get(id)!;
-      const flags = checkDubLine(input.draftById.get(id) ?? s.sourceText, { sourceText: s.sourceText, ...languages });
+      const flags = checkDubLine(input.draftById.get(id) ?? s.sourceText, { sourceText: s.sourceText, ...checks });
       return flags.includes('untranslated') || flags.includes('wrong-script');
     };
     // Moves are judged per adjacent PAIR; walk the runs of flagged ids.

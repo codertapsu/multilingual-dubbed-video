@@ -230,6 +230,16 @@ export interface TranslationDocContext {
   glossary?: { source: string; target: string }[];
   /** Target-language pronoun/address plan (per speaker pair where known). */
   pronounGuide?: string;
+  /**
+   * Words the dub must not use in this story: the modern forms of address of
+   * a period drama ("tôi", "bạn", "anh", "em"). The prompts are told, and a
+   * line using one is flagged `register` and repaired (pipeline/register.ts;
+   * Tây Du Ký kept 41 such lines past a guide that said otherwise, finding
+   * #14). Whole words, case aside.
+   */
+  bannedWords?: string[];
+  /** Phrases that hold a banned word and are fine ("anh hùng", "tôi luyện"). The cast's names and the glossary's renderings count as allowed too. */
+  allowedPhrases?: string[];
 }
 
 /** Request payload for batch segment translation. */

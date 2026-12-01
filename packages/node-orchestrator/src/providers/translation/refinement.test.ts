@@ -171,6 +171,40 @@ describe('reviewTranslations', () => {
     expect(out.changes.map((c) => c.id)).toEqual(['seg_0001', 'seg_0003']);
   });
 
+  it('refuses a review that brings in a word the character sheet bans (finding #14)', async () => {
+    const engine = chat([
+      JSON.stringify({
+        segments: [
+          { id: 'seg_0001', text: 'Ngươi làm gì vậy?' },
+          { id: 'seg_0002', text: 'Tôi đến phía đông bắc Côn Lôn Khư.' },
+          { id: 'seg_0003', text: 'Không biết lượng sức mình.' },
+        ],
+      }),
+    ]);
+    const out = await reviewTranslations(
+      {
+        sourceLanguage: 'zh',
+        targetLanguage: 'vi',
+        segments,
+        draftById: drafts,
+        mode: 'refine',
+        skipAnalysis: true,
+        documentContext: { bannedWords: ['tôi'] },
+      },
+      engine,
+    );
+    expect(out.segments.map((s) => s.translatedText)).toEqual([
+      'Ngươi làm gì vậy?',
+      'Phía đông bắc Côn Lôn Khư.',
+      'Không biết lượng sức mình.',
+    ]);
+    expect(out.rejected).toEqual([
+      expect.objectContaining({ id: 'seg_0002', reason: expect.stringContaining('rules out for this story ("tôi")') }),
+    ]);
+    // The reviewer was told, too.
+    expect(engine.prompts[0]).toContain('Never use these words in the translation');
+  });
+
   it('applies good changes, refuses lines that fail the checks, and records before/after', async () => {
     const engine = chat([
       JSON.stringify({

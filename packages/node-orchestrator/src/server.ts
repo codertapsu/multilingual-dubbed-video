@@ -68,7 +68,8 @@ import {
 } from '@videodubber/shared';
 import { buildInfo } from './buildInfo.js';
 import { HealthMonitor, installNativeCrashEvidence, takeRecoveredCrash } from './diagnostics/health.js';
-import { describeWork, RequestSpans, StallWatch } from './diagnostics/stallWatch.js';
+import { describeWork, gcTracker, RequestSpans, StallWatch } from './diagnostics/stallWatch.js';
+import { StallProfiler } from './diagnostics/stallProfile.js';
 import { activity } from './activity/registry.js';
 import { RunActivity } from './diagnostics/runActivity.js';
 import { cpuLoadOf, ffmpegThreads, lightSlots, speakerParts, type CpuLoad } from './system/cpuAllocator.js';
@@ -522,16 +523,35 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // The stalls themselves, logged as they end with what ran meanwhile
   // (diagnostics/stallWatch.ts): five on 2026-12-01 stayed unexplained.
   const requestSpans = new RequestSpans();
-  const stallWatch = new StallWatch({
+  const stallLog = (m: string): void => {
+    console.warn(m);
+    structured.write({ level: 'warn', msg: m, event: 'stall' });
+  };
+  // After a first stall, a light sampling profile names the code of the next
+  // ones (diagnostics/stallProfile.ts); garbage collection is counted always.
+  const stallProfiler = new StallProfiler({ log: stallLog });
+  const gc = gcTracker();
+  const stallWatch: StallWatch = new StallWatch({
     context: (fromMs, toMs) =>
       describeWork({
         steps: [...runActivity.steps()].map(([projectId, step]) => ({ projectId, step })),
-        jobs: activity.list({ active: true }).map((a) => ({ kind: a.kind, ...(a.projectId ? { projectId: a.projectId } : {}) })),
+        jobs: activity
+          .list({ active: true })
+          .filter((a) => a.state === 'running')
+          .map((a) => ({ kind: a.kind, ...(a.projectId ? { projectId: a.projectId } : {}) })),
         requests: requestSpans.during(fromMs, toMs),
       }),
-    log: (m) => {
-      console.warn(m);
-      structured.write({ level: 'warn', msg: m, event: 'stall' });
+    gcMs: gc.msBetween,
+    log: stallLog,
+    onStall: (record) => {
+      void stallProfiler
+        .capture(record.heldMs)
+        .then((stacks) => {
+          if (!stacks?.length) return;
+          stallWatch.annotate(record, stacks);
+          stallLog(`[stall] what held the ${record.heldMs} ms until ${record.at}: ${stacks.join(' | ')}`);
+        })
+        .finally(() => void stallProfiler.arm());
     },
   });
   stallWatch.start();
@@ -812,6 +832,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
     clearInterval(gateTimer);
     health.stop();
     stallWatch.stop();
+    stallProfiler.stop();
+    gc.disconnect();
     orchestrator.stopScheduler();
   });
 

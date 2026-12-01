@@ -5,18 +5,23 @@ import { describeWork, RequestSpans, STALL_WATCH_MS, StallWatch } from './stallW
 describe('the stall watch (five stalls of 2026-12-01 stayed unexplained)', () => {
   function watch(contextOf: (from: number, to: number) => string = () => 'dubs proj_a audio-mix') {
     let clock = 1000;
+    // The process's processor time (µs): a test says how much a stall used.
+    let cpuUs = 0;
     const logs: string[] = [];
     const asked: [number, number][] = [];
+    const stalls: unknown[] = [];
     const w = new StallWatch({
       now: () => clock,
       wallNow: () => new Date('2026-12-01T21:18:03.000Z'),
+      cpu: () => ({ user: cpuUs, system: 0 }),
       context: (from, to) => {
         asked.push([from, to]);
         return contextOf(from, to);
       },
       log: (m) => logs.push(m),
+      onStall: (r) => stalls.push(r),
     });
-    return { w, logs, asked, advance: (ms: number) => (clock += ms) };
+    return { w, logs, asked, stalls, advance: (ms: number, cpuMs = 0) => ((clock += ms), (cpuUs += cpuMs * 1000)) };
   }
 
   it('says nothing while the ticks come on time, or a little late', () => {
@@ -29,14 +34,17 @@ describe('the stall watch (five stalls of 2026-12-01 stayed unexplained)', () =>
     expect(w.stalls()).toEqual([]);
   });
 
-  it('logs a stall as it ends, with how long and what ran meanwhile', () => {
-    const { w, logs, asked, advance } = watch();
+  it('logs a stall as it ends, with how long, how busy the backend was and what ran meanwhile', () => {
+    const { w, logs, asked, stalls, advance } = watch();
     advance(STALL_WATCH_MS);
     w.check();
-    advance(STALL_WATCH_MS + 2850);
+    advance(STALL_WATCH_MS + 2850, 2900);
     const record = w.check();
-    expect(record).toEqual({ at: '2026-12-01T21:18:03.000Z', heldMs: 2850, during: 'dubs proj_a audio-mix' });
-    expect(logs).toEqual(['[stall] the event loop was held for 2850 ms, until 2026-12-01T21:18:03.000Z, during: dubs proj_a audio-mix']);
+    expect(record).toEqual({ at: '2026-12-01T21:18:03.000Z', heldMs: 2850, cpuMs: 2900, during: 'dubs proj_a audio-mix' });
+    expect(logs).toEqual([
+      '[stall] the event loop was held for 2850 ms, until 2026-12-01T21:18:03.000Z; the backend computed for 2900 ms of it (work in JavaScript or a synchronous call); during: dubs proj_a audio-mix',
+    ]);
+    expect(stalls).toEqual([record]);
     // Asked about the stall's own window.
     expect(asked).toEqual([[1200 + STALL_WATCH_MS, 1200 + STALL_WATCH_MS + 2850]]);
     expect(w.stalls()).toEqual([record]);
@@ -59,6 +67,28 @@ describe('the stall watch (five stalls of 2026-12-01 stayed unexplained)', () =>
     }
     expect(w.stalls()).toHaveLength(20);
     expect(w.stalls()[0]!.heldMs).toBe(1005);
+  });
+});
+
+describe('busy or waiting: where to look for what held a stall', () => {
+  it('says the backend waited when it used little processor time meanwhile', () => {
+    let clock = 0;
+    let cpuUs = 0;
+    const logs: string[] = [];
+    const w = new StallWatch({ now: () => clock, cpu: () => ({ user: cpuUs, system: 0 }), context: () => 'x', log: (m) => logs.push(m), gcMs: () => 12 });
+    clock += STALL_WATCH_MS + 3000;
+    cpuUs += 40_000;
+    expect(w.check()).toMatchObject({ heldMs: 3000, cpuMs: 40, gcMs: 12 });
+    expect(logs[0]).toContain('the backend computed for only 40 ms of it (waiting: a synchronous file call, or its memory paged out), 12 ms of it collecting garbage');
+  });
+
+  it('keeps the stacks the profiler found with the stall', () => {
+    let clock = 0;
+    const w = new StallWatch({ now: () => clock, cpu: () => ({ user: 0, system: 0 }), context: () => 'x', log: () => undefined });
+    clock += STALL_WATCH_MS + 1500;
+    const record = w.check()!;
+    w.annotate(record, ['80% readFileSync < loadThing (server.js:12)']);
+    expect(w.stalls()[0]!.stacks).toEqual(['80% readFileSync < loadThing (server.js:12)']);
   });
 });
 

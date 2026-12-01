@@ -599,7 +599,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     guarded(async ({ bundle }, ctx) => {
       type R = { t?: string; level: string; msg: string; projectId?: string; mcpRequestId?: string };
       type D = {
-        health: { version: string; commit?: string; uptimeSec: number; heapLimitMb: number; latest?: { rssMb: number; heapUsedMb: number; lagP99Ms: number; lagMaxMs: number; freeRamShare: number }; peak: { rssMb: number; lagMaxMs: number }; stalls?: { at: string; heldMs: number; during: string }[]; recoveredFrom?: { at: string; codeHex?: string; meaning?: string } };
+        health: { version: string; commit?: string; uptimeSec: number; heapLimitMb: number; latest?: { rssMb: number; heapUsedMb: number; lagP99Ms: number; lagMaxMs: number; freeRamShare: number }; peak: { rssMb: number; lagMaxMs: number }; stalls?: { at: string; heldMs: number; cpuMs?: number; gcMs?: number; during: string; stacks?: string[] }[]; recoveredFrom?: { at: string; codeHex?: string; meaning?: string } };
         gpu: { name: string; memoryUsedMb: number; memoryTotalMb: number; utilizationPct: number }[] | null;
         laneOwner?: string;
         queue: { running: { projectId: string }[]; entries: { projectId: string; reason: string }[] } | null;
@@ -621,7 +621,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
           : 'No health sample yet (one is taken every minute).',
         // When the app answered nothing for a second or more, and what ran then (absent before 0.26).
         ...(h.stalls?.length
-          ? ['Event loop held (the app answered nothing meanwhile):', ...h.stalls.slice(-5).map((st) => `- ${(st.heldMs / 1000).toFixed(1)} s, until ${st.at}, during: ${st.during}`)]
+          ? ['Event loop held (the app answered nothing meanwhile):', ...h.stalls.slice(-5).map((st) => `- ${(st.heldMs / 1000).toFixed(1)} s, until ${st.at}${st.cpuMs !== undefined ? `, the backend computing ${st.cpuMs} ms of it` : ''}${st.gcMs ? ` (${st.gcMs} ms collecting garbage)` : ''}, during: ${st.during}${st.stacks?.length ? `; held by: ${st.stacks.join(' | ')}` : ''}`)]
           : []),
         d.gpu
           ? `GPU: ${d.gpu.map((g) => `${g.name} ${g.memoryUsedMb}/${g.memoryTotalMb} MB, ${g.utilizationPct}% busy`).join('; ')}.`

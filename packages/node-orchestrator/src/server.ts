@@ -11,7 +11,8 @@
 import { initiatorFromHeaders, runAsScheduler, runWithInitiator } from './activity/context.js';
 import { registerActivityRoutes } from './activity/activityRoutes.js';
 import { DiagnosticsService } from './diagnostics/diagnosticsService.js';
-import { StructuredLog } from './diagnostics/logFiles.js';
+import { flushLogsAtExit } from './diagnostics/logExit.js';
+import { StructuredLog, logsWritten } from './diagnostics/logFiles.js';
 import { WarningInbox } from './diagnostics/warningInbox.js';
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
@@ -1034,6 +1035,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
     await orchestrator.pauseAll();
     await downloads.stop();
     await engineManager.stopAll();
+    // The logs are written behind the work (diagnostics/logFiles.ts): what
+    // the engines said as they stopped reaches the disk before the close ends.
+    await logsWritten(2_000);
   });
 
   // ---- Health -------------------------------------------------------------
@@ -4371,6 +4375,10 @@ export function installProcessLifecycle(app: FastifyInstance, config: Orchestrat
   };
   process.on('uncaughtException', (err) => fatal('uncaughtException', err));
   process.on('unhandledRejection', (reason) => fatal('unhandledRejection', reason));
+  // Every way out passes here (the close's process.exit, the deadline's, a
+  // fatal error's): the lines the log writer still holds go to disk, written
+  // synchronously since nothing is awaited any more.
+  process.on('exit', flushLogsAtExit);
 }
 
 /**

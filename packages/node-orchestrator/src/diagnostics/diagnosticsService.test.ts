@@ -4,10 +4,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { DiagnosticsService, parseNvidiaSmi, redactHome } from './diagnosticsService.js';
-import { StructuredLog } from './logFiles.js';
+import { StructuredLog, logsWritten } from './logFiles.js';
 
 const dirs: string[] = [];
-afterEach(() => {
+afterEach(async () => {
+  await logsWritten();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 

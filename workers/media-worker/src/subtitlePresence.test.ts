@@ -21,16 +21,17 @@ import {
   scanSubtitlePresence,
   scoreBand,
   showsText,
+  strokeTracker,
   subtitleEvents,
   type BandScore,
 } from './subtitlePresence.js';
 
 const hasFfmpeg = spawnSync(resolveFfmpegBinary(), ['-hide_banner', '-version'], { windowsHide: true }).status === 0;
 
-/** A strip with white blocks (8 px wide, rows 8–23) starting at these columns, on dark grey. */
-function strip(blocks: readonly number[]): Uint8Array {
+/** A strip with white blocks (8 px wide, rows `y0` to `y1`, 8–23 by default) starting at these columns, on dark grey. */
+function strip(blocks: readonly number[], y0 = 8, y1 = 24): Uint8Array {
   const f = new Uint8Array(PRESENCE_WIDTH * PRESENCE_HEIGHT).fill(40);
-  for (const x0 of blocks) for (let y = 8; y < 24; y++) for (let x = x0; x < x0 + 8; x++) f[y * PRESENCE_WIDTH + x] = 250;
+  for (const x0 of blocks) for (let y = y0; y < y1; y++) for (let x = x0; x < x0 + 8; x++) f[y * PRESENCE_WIDTH + x] = 250;
   return f;
 }
 
@@ -82,6 +83,31 @@ describe('the subtitles of a run of frames', () => {
   it('a flicker shorter than half a second does not split a subtitle', () => {
     const frames = [at(0, [100, 140, 180]), at(200, [100, 140, 180]), none(400), at(600, [100, 140, 180])];
     expect(subtitleEvents(frames, 200)).toEqual([{ startMs: 0, endMs: 800 }]);
+  });
+
+  it('two subtitles in the same columns are two when their strokes change (Tây Du Ký 29:27, finding #16b)', () => {
+    // "老僧多谢" then "圣僧点化": as wide, in the same place, one empty frame
+    // between. By their columns alone they were one subtitle, read as neither.
+    const track = strokeTracker();
+    const upper = (ms: number) => ({ atMs: ms, score: track(scoreBand(strip([100, 140, 180], 2, 14), PRESENCE_WIDTH, PRESENCE_HEIGHT)) });
+    const lower = (ms: number) => ({ atMs: ms, score: track(scoreBand(strip([100, 140, 180], 18, 30), PRESENCE_WIDTH, PRESENCE_HEIGHT)) });
+    const blank = (ms: number) => ({ atMs: ms, score: track(scoreBand(strip([]), PRESENCE_WIDTH, PRESENCE_HEIGHT)) });
+    const frames = [upper(0), upper(200), upper(400), blank(600), lower(800), lower(1000), lower(1200)];
+    expect(sameColumns(frames[0]!.score.signature, frames[4]!.score.signature)).toBe(1);
+    expect(subtitleEvents(frames, 200)).toEqual([
+      { startMs: 0, endMs: 600 },
+      { startMs: 800, endMs: 1400 },
+    ]);
+    // Only the overlap is kept, not 2.5 KB of strokes for every frame.
+    expect(frames.every((f) => f.score.strokes === undefined)).toBe(true);
+    expect(frames.map((f) => f.score.strokesKept)).toEqual([1, 1, 1, undefined, 0, 1, 1]);
+  });
+
+  it('the same subtitle through a flicker keeps its strokes, and stays one', () => {
+    const track = strokeTracker();
+    const same = (ms: number) => ({ atMs: ms, score: track(scoreBand(strip([100, 140, 180]), PRESENCE_WIDTH, PRESENCE_HEIGHT)) });
+    const blank = (ms: number) => ({ atMs: ms, score: track(scoreBand(strip([]), PRESENCE_WIDTH, PRESENCE_HEIGHT)) });
+    expect(subtitleEvents([same(0), same(200), blank(400), same(600)], 200)).toEqual([{ startMs: 0, endMs: 800 }]);
   });
 });
 
@@ -164,5 +190,20 @@ describe.skipIf(!hasFfmpeg)('a real ffmpeg pass', () => {
     const found = await scanSubtitlePresence({ videoPath: video, band: { y: 0.85, h: 0.1 }, startMs: 2600, endMs: 5000 });
     expect(found.events).toHaveLength(1);
     expect(Math.abs(found.events[0]!.startMs - 2600)).toBeLessThanOrEqual(200);
+  });
+
+  it('tells two subtitles in the same columns apart, an empty frame between them', async () => {
+    // As wide and in the same place, the second lower in the band: their
+    // columns are the same, their strokes are not.
+    const same = join(dir, 'same-columns.mp4');
+    const at = (y: number, from: number, to: number): string =>
+      [150, 190, 230, 270].map((x) => `drawbox=x=${x}:y=${y}:w=10:h=10:color=white:t=fill:enable='between(t,${from},${to})'`).join(',');
+    // The first is last read at 2.2 s, the second first at 2.6 s: closer than the 450 ms a flicker may last.
+    const graph = `color=c=0x303030:s=640x360:r=25:d=5,format=yuv420p,${at(309, 1, 2.32)},${at(327, 2.56, 3.98)}`;
+    const made = spawnSync(resolveFfmpegBinary(), ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', graph, '-c:v', 'mpeg4', '-q:v', '2', same], { windowsHide: true });
+    expect(made.status).toBe(0);
+    const found = await scanSubtitlePresence({ videoPath: same, band: { y: 0.85, h: 0.1 } });
+    expect(found.events).toHaveLength(2);
+    expect(Math.abs(found.events[1]!.startMs - 2600)).toBeLessThanOrEqual(250);
   });
 });

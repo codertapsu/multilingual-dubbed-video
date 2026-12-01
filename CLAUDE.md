@@ -204,7 +204,10 @@ is not always there to review.
 times a second (media-worker `subtitlePresence.ts`, no OCR), keeps when a subtitle is on screen in
 `audio/subtitle_presence.json`, and the loop check's silence test counts that time as speech
 (`speechWithSubtitles`): never remove a line under a subtitle as silence. 0.18.0 trusted the speech
-map alone and dropped ~780 real lines of 《反相之地》. `useBurnedInSubtitles` makes the subtitles the
+map alone and dropped ~780 real lines of 《反相之地》. A new subtitle is a new set of columns, or new
+strokes in the same columns (`SAME_STROKES`): told apart by columns alone, about one subtitle in ten
+of two series hid inside the one before it, read as that one or as nothing (finding #16b). A report
+of older rules (`PRESENCE_RULES`) is read again at the next STT. `useBurnedInSubtitles` makes the subtitles the
 transcript instead: one frame per subtitle (`readBandFrames`) read by the `ocr-rapid` pack
 (`vd_ocr`, the PP-OCRv4 recogniser on each text line's box only), falling back to STT with a
 `burned-in-fallback` warning, never silently. A subtitle whose read makes no line (`usableRead`,

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { coverageWarnings, sameRead, speechWithSubtitles, subtitleBandFor, subtitleCoverage, type SubtitlePresenceReport } from './subtitleCoverage.js';
+import {
+  coverageWarnings,
+  PRESENCE_RULES,
+  sameRead,
+  speechWithSubtitles,
+  subtitleBandFor,
+  subtitleCoverage,
+  type SubtitlePresenceReport,
+} from './subtitleCoverage.js';
 
 const ev = (startMs: number, endMs: number) => ({ startMs, endMs });
 const line = (id: string, startMs: number, endMs: number) => ({ id, startMs, endMs });
@@ -16,11 +24,14 @@ describe('the band the subtitle check reads', () => {
     expect(subtitleBandFor(settings(), undefined)).toBeUndefined();
   });
 
-  it('reads again only for another band or window', () => {
-    const report = { band: { y: 0.915, h: 0.055 }, window: { startMs: 0 } } as SubtitlePresenceReport;
+  it('reads again only for another band or window, or a report of older rules', () => {
+    const report = { band: { y: 0.915, h: 0.055 }, window: { startMs: 0 }, rules: PRESENCE_RULES } as SubtitlePresenceReport;
     expect(sameRead(report, { y: 0.9151, h: 0.055 }, { startMs: 0 })).toBe(true);
     expect(sameRead(report, { y: 0.9, h: 0.055 }, { startMs: 0 })).toBe(false);
     expect(sameRead(report, { y: 0.915, h: 0.055 }, { startMs: 0, endMs: 60_000 })).toBe(false);
+    // Saved before two subtitles in the same columns were told apart (finding #16b).
+    const { rules: _, ...older } = report;
+    expect(sameRead(older as SubtitlePresenceReport, { y: 0.915, h: 0.055 }, { startMs: 0 })).toBe(false);
   });
 });
 

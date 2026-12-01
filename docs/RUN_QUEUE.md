@@ -208,6 +208,13 @@ free slot" when the truth was "that engine is busy".
 - **Anti-starvation**: the first entry that cannot be admitted *reserves* its
   points, so cheap cloud runs behind it can backfill but can never keep it
   waiting forever. An invariant, not a timer.
+- **It also looks again by itself.** Memory, the processor's load and
+  another app's hold change with no event, so the queue looks every 30 s
+  while dubs wait (`QUEUE_RECHECK_MS`). It also looks at "start this one
+  next" for the dub already first, and whenever its state is read and the
+  rule would start a dub nothing started ("Starting now."). Before this, a
+  re-render held while memory was short waited 70 minutes after it freed
+  up, labelled "no-slot" (claude-dubber, 2026-12-01, finding #15).
 - Readiness is checked **twice**: at enqueue (so the user gets the actionable
   error while standing there) and again at dispatch (a failing project is
   marked failed and the queue moves on — it never stalls on one bad entry).

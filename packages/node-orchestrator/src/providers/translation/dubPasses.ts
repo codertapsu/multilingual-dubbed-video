@@ -37,6 +37,7 @@ import {
 } from './contextEngine.js';
 import { checkDubLine, describeFlags, pickBestCandidate, wordsAtFault, type QualityFlag } from './lineQuality.js';
 import type { ReviewOutcome } from './refinement.js';
+import { speakerAddress } from './speakerAddress.js';
 import {
   budgetUnitFor,
   countSpeechUnits,
@@ -234,12 +235,15 @@ export async function checkAndRepairLines(
     const items: RewriteItem[] = failing.map((i) => {
       const s = timed[i]!;
       const budget = segmentFitBudget(s, input.targetLanguage, input.perSecond);
+      const flags = check(s, textOf(s));
+      const speaker = flags.includes('register') ? speakerAddress(s.speakerId, input.documentContext) : undefined;
       return {
         id: s.id,
         sourceText: s.sourceText,
         currentText: textOf(s),
-        problem: describeFlags(check(s, textOf(s)), input.targetLanguage, languages.register),
+        problem: describeFlags(flags, input.targetLanguage, languages.register),
         ...(s.speakerId ? { speakerId: s.speakerId } : {}),
+        ...(speaker ? { speaker } : {}),
         ...(budget ? { target: budget.target, max: budget.max, unit: budget.unit } : {}),
         ...neighboursOf(timed, i, textOf),
       };
@@ -396,6 +400,7 @@ export async function retryFailingLines(
         const atFault = wordsAtFault(text, { sourceText: s.sourceText, ...languages }, flags);
         const names = sheetNamesIn(s.sourceText, input.documentContext);
         const earlier = (tried.get(s.id) ?? []).filter((t) => t !== text);
+        const speaker = flags.includes('register') ? speakerAddress(s.speakerId, input.documentContext) : undefined;
         return {
           id: s.id,
           sourceText: s.sourceText,
@@ -405,6 +410,7 @@ export async function retryFailingLines(
           ...(names.length > 0 ? { names } : {}),
           ...(earlier.length > 0 ? { tried: earlier } : {}),
           ...(s.speakerId ? { speakerId: s.speakerId } : {}),
+          ...(speaker ? { speaker } : {}),
           ...(budget ? { target: budget.target, max: budget.max, unit: budget.unit } : {}),
           ...neighboursOf(timed, i, textNow),
         };

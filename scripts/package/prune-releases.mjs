@@ -33,13 +33,15 @@
  */
 import { execSync } from 'node:child_process';
 
+import { RELEASE_REPO } from '../release-repos.mjs';
+
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
 const has = (name) => process.argv.includes(`--${name}`);
 
-const REPO = arg('repo', 'codertapsu/multilingual-dubbed-video');
+const REPO = arg('repo', process.env.GH_REPO ?? RELEASE_REPO);
 const KEEP = Math.max(1, Number.parseInt(arg('keep', '2'), 10) || 2);
 const APPLY = has('apply');
 const DROP_TAGS = has('tags');

@@ -14,13 +14,13 @@ import type { PreflightResult, SystemProfileResponse } from '../../core/models/s
 import { TranslatePipe, TranslateService } from '../../core/i18n';
 import { checkViews, serviceViews, setupSummary } from './setup-summary';
 
-/** The troubleshooting page every error banner's `docsRef` points into. */
+/** The troubleshooting page every error banner's `docsRef` points into (published in the release repository). */
 const TROUBLESHOOTING_URL =
-  'https://github.com/codertapsu/multilingual-dubbed-video/blob/main/docs/TROUBLESHOOTING.md';
+  'https://github.com/codertapsu/multilingual-dubbed-video-release/blob/main/docs/TROUBLESHOOTING.md';
 
-/** Where a user files what "Copy diagnostics" produced. */
+/** Where a user files what "Copy diagnostics" produced: the public release repository's issues. */
 const NEW_ISSUE_URL =
-  'https://github.com/codertapsu/multilingual-dubbed-video/issues/new';
+  'https://github.com/codertapsu/multilingual-dubbed-video-release/issues/new';
 
 /**
  * HelpComponent (route "help") — the app's answer to "it didn't work".

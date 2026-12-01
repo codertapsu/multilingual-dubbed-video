@@ -15,6 +15,29 @@ human review, then one publish.
 Everything is built **locally**. There is no CI build path in use; see
 [CI — opt-in, effectively dead](#ci--opt-in-effectively-dead).
 
+**Where releases live (2026-12-01).** Releases go to the public **release repository**
+`codertapsu/multilingual-dubbed-video-release`, and the source repository goes
+private. `scripts/release-repos.mjs` names both; every release script takes its
+default from there (`GH_REPO` or `--repo` still override it). The release
+repository holds:
+- the releases and the updater's `latest.json`, which the app asks first;
+- `voice-previews-1`, the voice samples the catalogs play, as a pre-release that
+  must never be Latest or pruned;
+- the user docs the app links to, with its README, LICENSE and NOTICE.md.
+  `pnpm release:publish --yes` publishes them for each release; `pnpm release:docs`
+  is a dry run, and `--yes` pushes them by hand.
+
+Versions up to 0.26.0 ask only the source repository for updates. While it is
+public (`BRIDGE_TO_SOURCE` in release-repos.mjs), `release:publish --yes` also
+publishes a **bridge** there: a release of the same tag, at the build commit,
+holding only the release repository's `latest.json`. Its download URLs point at the
+release repository, so an old install updates to a version that asks the release
+repository itself. The bridge tags the build commit: a local `vX.Y.Z` tag when there
+is one, else `HEAD` (publish before main moves on, or tag first). When the source
+repository goes private, set `BRIDGE_TO_SOURCE = false`; from then on, tag the build
+commit there by hand after publishing (`git tag vX.Y.Z <commit> && git push origin vX.Y.Z`),
+as the bridge did.
+
 > Audience: maintainers. For *what* is being shipped, read [`PRODUCTION.md`](PRODUCTION.md).
 > For how updates reach users, read [`AUTOUPDATE.md`](AUTOUPDATE.md).
 
@@ -369,7 +392,7 @@ cd "$(mktemp -d)"
 python3 -c "import base64,json;open('vd.pub','w').write(base64.b64decode(json.load(open('$OLDPWD/apps/desktop/src-tauri/tauri.conf.json'))['plugins']['updater']['pubkey']).decode())"
 
 TOKEN=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed -n 's/^password=//p')
-REPO=codertapsu/multilingual-dubbed-video; REL=<RELEASE_ID>
+REPO=codertapsu/multilingual-dubbed-video-release; REL=<RELEASE_ID>
 ASSETS=$(curl -sL -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$REPO/releases/$REL/assets?per_page=100")
 get() { id=$(printf '%s' "$ASSETS" | N="$1" python3 -c "import json,os,sys;print(next(a['id'] for a in json.load(sys.stdin) if a['name']==os.environ['N']))"); \
         curl -sL -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" \
@@ -432,15 +455,15 @@ what writes it, and it is a separate string from the release body.
 
 ```bash
 # GitHub's 'latest' must be the new tag
-curl -sL https://api.github.com/repos/codertapsu/multilingual-dubbed-video/releases/latest | grep '"tag_name"'
+curl -sL https://api.github.com/repos/codertapsu/multilingual-dubbed-video-release/releases/latest | grep '"tag_name"'
 
 # The updater endpoint (public, unauthenticated) must serve the new manifest
-curl -sL "https://github.com/codertapsu/multilingual-dubbed-video/releases/latest/download/latest.json"
+curl -sL "https://github.com/codertapsu/multilingual-dubbed-video-release/releases/latest/download/latest.json"
 
 # Every payload URL must be publicly reachable
 for f in VideoDubber_0.10.0_aarch64.app.tar.gz VideoDubber_0.10.0_x64-setup.exe VideoDubber_0.10.0_x64_en-US.msi; do
   curl -sIL -o /dev/null -w "%{http_code} $f\n" -r 0-0 \
-    "https://github.com/codertapsu/multilingual-dubbed-video/releases/download/v0.10.0/$f"
+    "https://github.com/codertapsu/multilingual-dubbed-video-release/releases/download/v0.10.0/$f"
 done     # expect 206 for each
 ```
 
@@ -476,7 +499,7 @@ version immediately and the bad build stays available for diagnosis:
 
 ```bash
 curl -sL -X PATCH -H "Authorization: Bearer $TOKEN" -d '{"prerelease":true}' \
-  "https://api.github.com/repos/codertapsu/multilingual-dubbed-video/releases/<RELEASE_ID>"
+  "https://api.github.com/repos/codertapsu/multilingual-dubbed-video-release/releases/<RELEASE_ID>"
 ```
 
 The endpoint is CDN-cached briefly — re-check with a cache-buster before concluding
@@ -639,7 +662,7 @@ password**, which the release scripts export so builds do not prompt.
 The endpoint, already configured:
 
 ```
-https://github.com/codertapsu/multilingual-dubbed-video/releases/latest/download/latest.json
+https://github.com/codertapsu/multilingual-dubbed-video-release/releases/latest/download/latest.json
 ```
 
 ### Windows code signing — deliberately not configured

@@ -26,7 +26,7 @@
  *
  * Flags:
  *   --tag vX.Y.Z      default: the version in tauri.conf.json
- *   --repo owner/name default: codertapsu/multilingual-dubbed-video
+ *   --repo owner/name default: RELEASE_REPO (scripts/release-repos.mjs)
  *   --notes-file PATH release notes, read from a file (markdown)
  *   --notes "..."     release notes, inline
  *   --prerelease      publish as a pre-release (GitHub will not mark it "Latest")
@@ -40,13 +40,81 @@
  * Auth: $GH_TOKEN, or the OAuth token from `git credential fill` — the same two
  * places scripts/package/release-upload.sh looks (release-upload.sh:39).
  */
+import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { BRIDGE_TO_SOURCE, RELEASE_REPO, SOURCE_REPO } from './release-repos.mjs';
 import { arg, collectStatus, die, gh, githubToken, has, render, resolveTag } from './release-status.mjs';
 
-const DEFAULT_REPO = 'codertapsu/multilingual-dubbed-video';
+const DEFAULT_REPO = RELEASE_REPO;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * What the source repository's bridge release says to a person on its page
+ * (the app reads latest.json, never this). Pure.
+ */
+export function bridgeBody(tag, releaseRepo) {
+  const url = `https://github.com/${releaseRepo}/releases/tag/${tag}`;
+  return [
+    `Bản phát hành này nằm ở kho mới: ${url}. Hãy tải bộ cài ở đó. Ứng dụng vẫn tự cập nhật như thường lệ.`,
+    '',
+    `This release lives in the new repository: ${url}. Download the installers there. The app updates itself as usual.`,
+  ].join('\n');
+}
+
+/**
+ * The bridge (scripts/release-repos.mjs): installs of 0.26.0 and older ask
+ * the SOURCE repository's releases/latest/download/latest.json for updates.
+ * While it is public it gets a release of the same tag, at the build commit,
+ * holding only the release repository's latest.json: its download URLs point
+ * there, so an old install updates to a version that asks the release
+ * repository itself. Run again, it replaces its latest.json.
+ */
+async function publishBridge({ token, tag, latestJsonUrl }) {
+  const api = `https://api.github.com/repos/${SOURCE_REPO}`;
+  const latest = await (await fetch(latestJsonUrl)).text();
+  JSON.parse(latest); // never bridge a broken file
+  // The build commit: the local tag when there is one (main may have moved on), else HEAD.
+  let commit;
+  try {
+    commit = execSync(`git rev-parse ${tag}^{commit}`, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    commit = execSync('git rev-parse HEAD', { cwd: ROOT, encoding: 'utf8' }).trim();
+  }
+  let release;
+  try {
+    release = await (await gh(token, `${api}/releases/tags/${tag}`)).json();
+  } catch {
+    release = await (
+      await gh(token, `${api}/releases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag_name: tag, target_commitish: commit, name: `VideoDubber ${tag}`, body: bridgeBody(tag, RELEASE_REPO), draft: false, prerelease: false, make_latest: 'true' }),
+      })
+    ).json();
+  }
+  for (const a of release.assets ?? []) {
+    if (a.name === 'latest.json') await gh(token, `${api}/releases/assets/${a.id}`, { method: 'DELETE' });
+  }
+  await gh(token, `https://uploads.github.com/repos/${SOURCE_REPO}/releases/${release.id}/assets?name=latest.json`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: latest,
+  });
+  await gh(token, `${api}/releases/${release.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ draft: false, prerelease: false, make_latest: 'true' }),
+  });
+  return release.html_url;
+}
+
+/** The user docs the app links to, published to the release repository (scripts/release-docs.mjs). */
+function publishDocs(apply) {
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'release-docs.mjs'), ...(apply ? ['--yes'] : [])], { cwd: ROOT, stdio: 'inherit' });
+}
 
 /**
  * The `---` that release-body-header.md ends with is the boundary between the
@@ -179,8 +247,15 @@ async function main() {
     console.log('--- end body ---');
   }
 
+  const bridging = BRIDGE_TO_SOURCE && repo === RELEASE_REPO && !prerelease;
+  if (bridging) {
+    console.log(`  bridge        ${SOURCE_REPO} gets ${tag} with only this latest.json, marked Latest: installs of 0.26.0 and older update through it`);
+  }
+
   // --- 3. write, but only on an explicit --yes -------------------------------
   if (!apply) {
+    console.log('');
+    if (repo === RELEASE_REPO) publishDocs(false);
     console.log('');
     console.log('DRY RUN — nothing was changed. Re-run with --yes to publish.');
     return 0;
@@ -198,6 +273,13 @@ async function main() {
   console.log('');
   console.log(`published ${tag}${prerelease ? ' (pre-release)' : ''}`);
   console.log(`  ${published.html_url}`);
+  if (bridging) {
+    const latestJson = (published.assets ?? []).find((a) => a.name === 'latest.json');
+    if (!latestJson) die(`published, but ${tag} has no latest.json to bridge: run the bridge again once it has one`);
+    const bridge = await publishBridge({ token, tag, latestJsonUrl: latestJson.browser_download_url });
+    console.log(`bridged ${tag} into ${SOURCE_REPO} (latest.json only): ${bridge}`);
+  }
+  if (repo === RELEASE_REPO) publishDocs(true);
   console.log('');
   console.log('Users on any older version will now be offered this build (the updater reads');
   console.log('releases/latest/download/latest.json). Verify once from a real install before');

@@ -16,7 +16,7 @@ requirement.
 ## Download & install (desktop app)
 
 **Just want to use VideoDubber?** Head to the
-[**Releases**](https://github.com/codertapsu/multilingual-dubbed-video/releases) page and
+[**Releases**](https://github.com/codertapsu/multilingual-dubbed-video-release/releases) page and
 grab the installer for your machine — no Python, Node, or FFmpeg required. Each build is
 **fully self-contained**: it bundles the app, the pipeline engine, all three AI
 workers, and FFmpeg.

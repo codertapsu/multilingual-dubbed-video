@@ -128,11 +128,19 @@ describe('describeError', () => {
 });
 
 describe('docsUrl', () => {
-  it('opens the guide online, whatever leading slash the ref has', () => {
+  it('opens the guide in the public release repository, whatever leading slash the ref has', () => {
     expect(docsUrl('docs/TROUBLESHOOTING.md#worker-timeout')).toBe(
-      'https://github.com/codertapsu/multilingual-dubbed-video/blob/main/docs/TROUBLESHOOTING.md#worker-timeout',
+      'https://github.com/codertapsu/multilingual-dubbed-video-release/blob/main/docs/TROUBLESHOOTING.md#worker-timeout',
     );
-    expect(docsUrl('/docs/PROVIDERS.md')).toBe('https://github.com/codertapsu/multilingual-dubbed-video/blob/main/docs/PROVIDERS.md');
+    expect(docsUrl('/docs/PROVIDERS.md')).toBe('https://github.com/codertapsu/multilingual-dubbed-video-release/blob/main/docs/PROVIDERS.md');
+  });
+
+  it('a doc that is not published there opens troubleshooting, never a page that is gone', () => {
+    // The source repository goes private: only the user docs are published.
+    expect(docsUrl('docs/RELEASING.md#publish')).toBe(
+      'https://github.com/codertapsu/multilingual-dubbed-video-release/blob/main/docs/TROUBLESHOOTING.md',
+    );
+    expect(docsUrl('README.md')).toBe('https://github.com/codertapsu/multilingual-dubbed-video-release/blob/main/docs/TROUBLESHOOTING.md');
   });
 });
 

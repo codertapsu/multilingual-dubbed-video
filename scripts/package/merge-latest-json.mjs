@@ -28,12 +28,14 @@
  *   5. Uploads the merged latest.json (deleting the old asset) — idempotent.
  *
  * Auth: $GH_TOKEN, or the OAuth token from `git credential fill`.
- * Flags: --repo owner/name (default codertapsu/multilingual-dubbed-video),
+ * Flags: --repo owner/name (default RELEASE_REPO, scripts/release-repos.mjs),
  *        --sig <path>, --notes <text>, --fix-tag, --dry-run (print, no upload).
  */
 import { execSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+
+import { RELEASE_REPO } from '../release-repos.mjs';
 
 // Make failures LEGIBLE. The script is driven by top-level `await`s (fetch,
 // git-credential); an unhandled rejection or a thrown network error can
@@ -55,7 +57,7 @@ function arg(name, fallback = undefined) {
 const has = (name) => process.argv.includes(`--${name}`);
 const die = (msg) => { console.error(`error: ${msg}`); process.exit(1); };
 
-const repo = arg('repo', 'codertapsu/multilingual-dubbed-video');
+const repo = arg('repo', process.env.GH_REPO ?? RELEASE_REPO);
 const tag = arg('tag') ?? die('--tag vX.Y.Z is required');
 const platform = arg('platform') ?? die('--platform is required (darwin-aarch64 | windows-x86_64)');
 const artifact = arg('artifact') ?? die('--artifact <path> is required (the updater archive/installer)');

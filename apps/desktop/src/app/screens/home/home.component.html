@@ -1,10 +1,10 @@
 <section class="page stack">
-  <div class="row row-between">
+  <div class="page-head">
     <div>
       <h1>{{ 'home.title' | translate }}</h1>
       <p class="muted">{{ 'home.subtitle' | translate }}</p>
     </div>
-    <div class="row">
+    <div class="page-actions">
       <button
         type="button"
         class="btn"
@@ -212,8 +212,8 @@
                 >
                   <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
                   <span class="series-title">
-                    <span class="project-name">{{ seriesName(parent) }}</span>
-                    <span class="badge badge-warning">{{ 'home.series-badge' | translate }}</span>
+                    <span class="project-name" [title]="seriesName(parent)">{{ seriesName(parent) }}</span>
+                    <span class="badge badge-tag">{{ 'home.series-badge' | translate }}</span>
                   </span>
                   <span class="project-sub">
                     @if (s.parts > 0) {
@@ -267,7 +267,12 @@
                       <button type="button" class="part-open" (click)="open(part)" [title]="part.name" [attr.aria-label]="'home.open-aria' | translate: { name: part.name }">
                         <span class="part-n">{{ 'series.part-n' | translate: { n: partIndex(part) } }}</span>
                         <span class="part-title">{{ partTitle(part, parent) }}</span>
+                        <!-- The state first, in the same place on every tile. -->
                         <span class="project-meta">
+                          <vd-status-badge [status]="badgeStatus(part)" />
+                          @if (part.mediaInfo) {
+                            <span class="muted duration">{{ formatDuration(part.mediaInfo.durationMs) }}</span>
+                          }
                           @if (part.published?.length) {
                             <span class="badge badge-completed">{{ 'home.published-badge' | translate }}</span>
                           }
@@ -276,10 +281,6 @@
                               'home.lines-flagged' | translate: { count: flagged }
                             }}</span>
                           }
-                          @if (part.mediaInfo) {
-                            <span class="muted duration">{{ formatDuration(part.mediaInfo.durationMs) }}</span>
-                          }
-                          <vd-status-badge [status]="badgeStatus(part)" />
                         </span>
                       </button>
                       <ng-container *ngTemplateOutlet="deleteButton; context: { $implicit: part }" />
@@ -298,16 +299,22 @@
                 [attr.aria-label]="'home.open-aria' | translate: { name: project.name }"
               >
                 <div class="project-main">
-                  <span class="project-name">{{ project.name }}</span>
-                  <!-- The file name, not the whole path (it is in the tooltip). -->
+                  <span class="project-name" [title]="project.name">{{ project.name }}</span>
+                  <!-- The file name, not the whole path (it is in the tooltip); last,
+                       so a narrow card's ellipsis cuts it and never the date. -->
                   <span class="project-sub" [title]="project.inputVideoPath">
-                    {{ fileName(project.inputVideoPath) }} · {{ dubLabel(project) }} · {{ changed(project) }}
+                    {{ dubLabel(project) }} · {{ changed(project) }} · {{ fileName(project.inputVideoPath) }}
                   </span>
                 </div>
+                <!-- The state first, in the same place on every card. -->
                 <div class="project-meta">
+                  <vd-status-badge [status]="badgeStatus(project)" />
+                  @if (project.mediaInfo) {
+                    <span class="muted duration">{{ formatDuration(project.mediaInfo.durationMs) }}</span>
+                  }
                   <!-- A part whose series was deleted stands on its own. -->
                   @if (project.series?.role === 'part') {
-                    <span class="badge">{{ 'home.part-badge' | translate: { n: partIndex(project), count: partCount(project) } }}</span>
+                    <span class="badge badge-tag">{{ 'home.part-badge' | translate: { n: partIndex(project), count: partCount(project) } }}</span>
                   }
                   @if (project.published?.length) {
                     <span class="badge badge-completed">{{ 'home.published-badge' | translate }}</span>
@@ -318,10 +325,6 @@
                       'home.lines-flagged' | translate: { count: flagged }
                     }}</span>
                   }
-                  @if (project.mediaInfo) {
-                    <span class="muted duration">{{ formatDuration(project.mediaInfo.durationMs) }}</span>
-                  }
-                  <vd-status-badge [status]="badgeStatus(project)" />
                 </div>
               </button>
               <ng-container *ngTemplateOutlet="deleteButton; context: { $implicit: project }" />

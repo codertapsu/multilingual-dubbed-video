@@ -48,6 +48,7 @@ import {
   outputLoudnessLufs,
   projectOutputVideoPath,
   projectOutputThumbnailPath,
+  registerRulesOf,
   subtitleCheckOn,
   type AlignedSegment,
   type PictureDetection,
@@ -2510,10 +2511,16 @@ export class PipelineRunner {
     signal: AbortSignal,
     onProgress: StepProgress,
   ): Promise<void> {
-    const languages = { sourceLanguage: project.settings.sourceLanguage, targetLanguage: project.settings.targetLanguage };
     const segments = await readSegments(paths.translatedJson);
-    if (linesFailingChecks(segments, languages).length === 0) return;
+    // The sheet first: its banned words are checks too (finding #14).
     const documentContext = await readDocContext(paths.translationContextJson);
+    const register = registerRulesOf(documentContext);
+    const languages = {
+      sourceLanguage: project.settings.sourceLanguage,
+      targetLanguage: project.settings.targetLanguage,
+      ...(register ? { register } : {}),
+    };
+    if (linesFailingChecks(segments, languages).length === 0) return;
     const rate = await this.speechRateFor(project);
     const chat = this.contextEngineFor(project);
     const input = {
@@ -2693,7 +2700,11 @@ export class PipelineRunner {
 
     // Locked lines were read as context but are never replaced; every line's
     // quality flags are refreshed from its final text.
-    const merged = applyReviewOutcome(segments, outcome, languages);
+    const reviewRegister = registerRulesOf(documentContext);
+    const merged = applyReviewOutcome(segments, outcome, {
+      ...languages,
+      ...(reviewRegister ? { register: reviewRegister } : {}),
+    });
     const flagsChanged = merged.segments.some(
       (s, i) => JSON.stringify(s.qualityFlags ?? []) !== JSON.stringify(segments[i]!.qualityFlags ?? []),
     );

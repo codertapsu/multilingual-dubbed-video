@@ -576,12 +576,15 @@ export interface TranscriptSegment {
    *   - `wrong-name`    a name read character by character into something else
    *                     to Vietnamese viewers, where the source holds a name
    *                     with an established form (小东洋 as "Tiểu Đông Dương",
-   *                     Indochina, for Japan: viNames.ts in the orchestrator).
+   *                     Indochina, for Japan: viNames.ts in the orchestrator);
+   *   - `register`      a word the character sheet bans for this story
+   *                     (bannedWords: "tôi", "bạn" in a period drama, finding
+   *                     #14), outside its allowed phrases and names.
    * Before this existed, all of these shipped silently (a zh→vi dub kept "Nữ
    * Th娲", "Kunlun Xu", a Thai letter in "Mุ่ง" and "thầy/cô"). Absent = clean.
    * Rewritten whenever the pipeline re-translates or reviews the line.
    */
-  qualityFlags?: ('untranslated' | 'wrong-script' | 'pinyin' | 'alternatives' | 'no-diacritics' | 'wrong-name')[];
+  qualityFlags?: ('untranslated' | 'wrong-script' | 'pinyin' | 'alternatives' | 'no-diacritics' | 'wrong-name' | 'register')[];
   /**
    * Inside a range that looked like a transcription loop and could not be
    * repaired (pipeline/loopRepair.ts): the editor lists it as a problem and

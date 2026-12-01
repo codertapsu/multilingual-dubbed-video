@@ -217,7 +217,10 @@ lost 64 minutes of dialogue in 36 such stretches before this.
 
 **Lines that fail the checks get a second try before voicing** (end of the refine step,
 `dubPasses.retryFailingLines`): told the words at fault and the sheet's names, never touching a
-locked line or a song. What still fails is a `lines-flagged` warning; `holdFlaggedLines` stops the
+locked line or a song. The sheet's `bannedWords` are a check too (`register`, shared
+`pipeline/register.ts`: whole words, excused inside `allowedPhrases`, cast names and glossary
+renderings): every check of a pass must see them, so a pass derives them from its sheet
+(`passLanguages`), or a repair judged without them keeps the banned word. What still fails is a `lines-flagged` warning; `holdFlaggedLines` stops the
 run there (`PipelineState.heldLines`), and continuing voices the lines as they are. A flagged line
 stays visible until it is rewritten or locked ("Keep as is"; a locked line is the user's): shared
 `pipeline/lineIssues.ts` is the one rule (`isFlaggedLine`), read from the files through an mtime
@@ -344,8 +347,15 @@ projects live on a 2.5" hard disk, and a synchronous call there holds every requ
   the headers off the event loop.
 - The atomic publish renamed each re-render over the previous one with `renameSync`: 0.5–1.6 s per GB.
 
+- The chunked voice timeline removed its intermediates (one full-length WAV per 32 clips: gigabytes
+  on a long video) with one `rmSync` at the end of every such mix. `tts-timeline.ts` is async
+  throughout now.
+
 Check many files with `assertInputsReadable` and one with `assertInputReadableAsync` (`exec.ts`).
-`atomic.ts` never touches the disk synchronously (`atomic.test.ts`).
+`atomic.ts` and `tts-timeline.ts` never touch the disk synchronously (their tests scan the source).
+A stall of a second or more is logged as it ends, with the dubs' steps, the jobs and the requests
+that overlapped it (`diagnostics/stallWatch.ts`; `get_diagnostics` lists the last ones): read those
+lines before guessing at a cause.
 
 **Python must be 3.12, not ">= 3.12".** The bundled runtime is CPython 3.12.16 (`fetch-python` runs
 `uv python install 3.12`, so the patch version is whatever the pinned uv knows — bumping uv moves it;

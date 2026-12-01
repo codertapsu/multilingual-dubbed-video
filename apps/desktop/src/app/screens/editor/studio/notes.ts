@@ -58,6 +58,7 @@ const CHECK_LABELS: Readonly<Record<string, string>> = {
   alternatives: 'editor.quality.alternatives',
   'no-diacritics': 'editor.quality.no-diacritics',
   'wrong-name': 'editor.quality.wrong-name',
+  register: 'editor.quality.register',
 };
 
 /** The checks a "fails line checks: …" reason names (lineQuality.describeFlags' sentences). */
@@ -69,6 +70,7 @@ function failedChecks(reason: string): string[] {
   if (/\bno Vietnamese diacritics\b/i.test(reason)) out.push('no-diacritics');
   if (/\bestablished Vietnamese name\b/i.test(reason)) out.push('wrong-name');
   if (/\balternatives with\b/i.test(reason)) out.push('alternatives');
+  if (/\brules out for this story\b/i.test(reason)) out.push('register');
   return out;
 }
 
@@ -120,6 +122,16 @@ export function describeCastNote(note: string, instant: Translate): string {
   if ((m = /^(male|female): (?:no spare built-in voice|only \d+ spare built-in voice\(s\)), so the voices of the least-heard cast speaker\(s\) (.+) are shared too/i.exec(n))) {
     const p = { speakers: speakerNumbers(m[2]!) };
     return isFemale(m[1]!) ? instant('editor.cast-note.reused-female', p) : instant('editor.cast-note.reused-male', p);
+  }
+  // A series (finding #12): every built-in voice, kept apart by part.
+  if ((m = /^(male|female): a series in (\d+) parts, so the minor speakers share every built-in voice \((\d+) used\)/i.exec(n))) {
+    const p = { parts: Number(m[2]), k: Number(m[3]) };
+    return isFemale(m[1]!) ? instant('editor.cast-note.by-parts-female', p) : instant('editor.cast-note.by-parts-male', p);
+  }
+  if ((m = /^(male|female): in (\d+) part\(s\) two speakers heard there still share a voice: (.+)$/i.exec(n))) {
+    const parts = [...m[3]!.matchAll(/\bpart (\d+) \(/g)].map((x) => x[1]!);
+    const p = { n: Number(m[2]), parts: parts.join(', ') + (/; \d+ more\./.test(m[3]!) ? ', …' : '') };
+    return isFemale(m[1]!) ? instant('editor.cast-note.part-clash-female', p) : instant('editor.cast-note.part-clash-male', p);
   }
   if ((m = /^(male|female): no built-in voice is free for (\d+) minor speaker\(s\)/i.exec(n))) {
     const p = { n: Number(m[2]) };

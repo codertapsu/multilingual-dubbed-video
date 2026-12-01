@@ -14,7 +14,7 @@
  * Pure and dependency-free: no orchestrator imports (viNames.ts is a leaf),
  * so the translation modules can all depend on it without a cycle.
  */
-import type { TranscriptSegment } from '@videodubber/shared';
+import { bannedWordsIn, type RegisterRules, type TranscriptSegment } from '@videodubber/shared';
 import { misreadNames, viEstablishedNamesCases } from './viNames.js';
 
 /** One failed check (persisted on the segment as `qualityFlags`). */
@@ -25,6 +25,8 @@ export interface LineCheckContext {
   sourceText: string;
   sourceLanguage: string;
   targetLanguage: string;
+  /** The character sheet's banned words and allowed phrases (registerRulesOf): absent, nothing is banned. */
+  register?: RegisterRules;
 }
 
 /** Case/punctuation/width-insensitive comparison key for echo detection. */
@@ -377,6 +379,7 @@ export function wordsAtFault(text: string, ctx: LineCheckContext, flags: readonl
       if (!UNIT_BEFORE_SLASH.test(m[1]!) && m[2]!.length > 1) out.push(m[0]);
     }
   }
+  if (flags.includes('register')) out.push(...bannedWordsIn(line, ctx.register));
   return [...new Set(out.filter((w) => w.length > 0))];
 }
 
@@ -454,6 +457,9 @@ export function checkDubLine(text: string | undefined, ctx: LineCheckContext): Q
       flags.push('no-diacritics');
     }
   }
+  // A word the character sheet bans for this story ("tôi" in a period drama):
+  // the guide said so and 41 lines of Tây Du Ký used them anyway (finding #14).
+  if (bannedWordsIn(line, ctx.register).length > 0) flags.push('register');
   if (hasAlternatives(line)) flags.push('alternatives');
   return flags;
 }
@@ -465,6 +471,8 @@ const SEVERITY: Record<QualityFlag, number> = {
   // Voiced fine, and says the wrong thing.
   'wrong-name': 3,
   'no-diacritics': 2,
+  // Voiced fine, in the wrong register for the story.
+  register: 2,
   alternatives: 1,
 };
 
@@ -492,8 +500,8 @@ export function pickBestCandidate(candidates: readonly LineCandidate[]): LineCan
   return best;
 }
 
-/** Plain-language description of what is wrong, for a repair prompt. */
-export function describeFlags(flags: readonly QualityFlag[], targetLanguage: string): string {
+/** Plain-language description of what is wrong, for a repair prompt. `register`: the sheet's rules, to name the banned words. */
+export function describeFlags(flags: readonly QualityFlag[], targetLanguage: string, register?: RegisterRules): string {
   const vi = baseLanguage(targetLanguage) === 'vi';
   const parts = flags.map((f) => {
     switch (f) {
@@ -515,6 +523,12 @@ export function describeFlags(flags: readonly QualityFlag[], targetLanguage: str
         return `it reads a name character by character into something else to Vietnamese viewers — use its established Vietnamese name (${viEstablishedNamesCases()})`;
       case 'alternatives':
         return 'it offers alternatives with "/" — choose exactly ONE form; the line is spoken aloud';
+      case 'register': {
+        const banned = register?.banned.length ? ` (${register.banned.map((w) => `"${w}"`).join(', ')})` : '';
+        return vi
+          ? `it uses a word the character sheet rules out for this story${banned} — say it with the forms of address of the sheet's pronoun guide instead (in a period drama: ta, ngươi, huynh, đệ, muội, tỷ, bần tăng…)`
+          : `it uses a word the character sheet rules out for this story${banned} — keep to the register of the sheet's guide`;
+      }
     }
   });
   return parts.join('; ');

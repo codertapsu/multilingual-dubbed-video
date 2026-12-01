@@ -22,6 +22,15 @@ const tick = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
 /** Inputs (`-i` operands) of an ffmpeg argv. */
 const inputsOf = (args: string[]) => args.flatMap((a, i) => (args[i - 1] === '-i' ? [a] : []));
 
+describe('the voice timeline inside the orchestrator', () => {
+  it('never touches the disk synchronously', () => {
+    // The chunked mix removed gigabytes of intermediate WAVs with one rmSync,
+    // and the whole backend answered nothing until it was done (2026-12-01).
+    const source = readFileSync(join(import.meta.dirname, 'tts-timeline.ts'), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
+    expect(source).not.toMatch(/\b\w+Sync\(/);
+  });
+});
+
 describe('buildTtsTimeline chunked mix (parallel)', () => {
   let dir: string;
   beforeAll(() => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PERIOD_DRAMA_REGISTER, registerRulesOf } from '@videodubber/shared';
 import {
   checkDubLine,
   describeFlags,
@@ -236,5 +237,40 @@ describe('the words at fault (the second repair names them)', () => {
     expect(wordsAtFault('Ông Shinomoki Itaro đến rồi.', jp, ['pinyin'])).toEqual(['Shinomoki Itaro']);
     expect(wordsAtFault('Anh Tanaka, đi thôi.', jp, ['pinyin'])).toEqual(['Tanaka']);
     expect(wordsAtFault('Tanaka và Osaka.', jp, ['pinyin'])).toEqual(['Tanaka']);
+  });
+});
+
+describe('a word the character sheet bans (Tây Du Ký, finding #14)', () => {
+  const register = registerRulesOf({
+    bannedWords: [...PERIOD_DRAMA_REGISTER.banned],
+    allowedPhrases: [...PERIOD_DRAMA_REGISTER.allowed],
+    cast: [{ name: 'Tần Hồng Anh' }],
+  });
+  const ctx = (sourceText: string) => ({ ...zhVi(sourceText), ...(register ? { register } : {}) });
+
+  it('flags the lines left even with the ban in the guide, and names the words', () => {
+    expect(checkDubLine('Tôi đây, đạo trưởng.', ctx('贫僧观道长'))).toContain('register');
+    expect(checkDubLine('Tôi đi sau.', ctx('俺老猪往后'))).toContain('register');
+    expect(checkDubLine('Ý bạn là gì?', ctx('你所谓的真经'))).toContain('register');
+    const line = 'Tôi tặng cho bạn chiếc áo và cây gậy này.';
+    expect(wordsAtFault(line, ctx('我送你这袈裟和锡杖'), checkDubLine(line, ctx('我送你这袈裟和锡杖')))).toEqual(['tôi', 'bạn']);
+  });
+
+  it('passes words that only hold the letters, the allowed phrases and the cast names', () => {
+    expect(checkDubLine('Thanh kiếm này của ta.', ctx('这把剑是我的'))).not.toContain('register');
+    expect(checkDubLine('Bệ hạ anh minh!', ctx('陛下英明'))).not.toContain('register');
+    expect(checkDubLine('Ngươi nở mày nở mặt rồi.', ctx('你风光了'))).not.toContain('register');
+    expect(checkDubLine('Tần Hồng Anh đến rồi.', ctx('秦红英来了'))).not.toContain('register');
+  });
+
+  it('bans nothing without a sheet that says so', () => {
+    expect(checkDubLine('Tôi đi sau.', zhVi('俺老猪往后'))).not.toContain('register');
+  });
+
+  it('tells the repair which words and what to say instead', () => {
+    const problem = describeFlags(['register'], 'vi-VN', register);
+    expect(problem).toContain('"tôi", "chúng tôi", "bạn"');
+    expect(problem).toContain('ta, ngươi');
+    expect(qualityScore(['register'])).toBeGreaterThan(qualityScore([]));
   });
 });

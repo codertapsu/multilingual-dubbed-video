@@ -25,6 +25,7 @@ import {
   budgetUnitLabel,
   type BudgetUnit,
   type ProjectSettings,
+  type RegisterRules,
   type TranslationDocContext,
 } from '@videodubber/shared';
 import type { ProviderRegistry } from '../registry.js';
@@ -384,10 +385,11 @@ export interface RewriteVerdict {
   units: number;
 }
 
-/** Languages a verdict is computed in. */
+/** Languages a verdict is computed in, and the words the character sheet bans. */
 export interface RewriteLanguages {
   sourceLanguage: string;
   targetLanguage: string;
+  register?: RegisterRules;
 }
 
 /**
@@ -423,7 +425,12 @@ export function judgeShortening(
   const current = checkDubLine(item.currentText, { sourceText: item.sourceText, ...languages });
   const broken = flags.filter((f) => !current.includes(f));
   if (broken.length > 0) {
-    return { accepted: false, reason: `fails line checks: ${describeFlags(broken, languages.targetLanguage)}`, flags, units };
+    return {
+      accepted: false,
+      reason: `fails line checks: ${describeFlags(broken, languages.targetLanguage, languages.register)}`,
+      flags,
+      units,
+    };
   }
   const floor = Math.max(
     1,
@@ -458,7 +465,12 @@ export function judgeRepair(
   if (copiesNeighbour(item, text)) return { accepted: false, reason: 'copies a neighbouring line', flags, units };
   const current = checkDubLine(item.currentText, { sourceText: item.sourceText, ...languages });
   if (qualityScore(flags) >= qualityScore(current)) {
-    return { accepted: false, reason: `not better (${describeFlags(flags, languages.targetLanguage) || 'no change'})`, flags, units };
+    return {
+      accepted: false,
+      reason: `not better (${describeFlags(flags, languages.targetLanguage, languages.register) || 'no change'})`,
+      flags,
+      units,
+    };
   }
   return { accepted: true, flags, units };
 }

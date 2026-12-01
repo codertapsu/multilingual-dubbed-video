@@ -53,6 +53,7 @@ import {
   type TranscriptSegment,
   type TranslationDocContext,
   type TtsSegment,
+  cleanRegisterList,
 } from '@videodubber/shared';
 import { alignSegments, type AlignSettings } from './alignment/align.js';
 import { formatClock, recordEdit } from './activity/history.js';
@@ -2675,6 +2676,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
    */
   async saveTranslationContext(projectId: string, ctx: TranslationDocContext): Promise<TranslationDocContext> {
     const paths = this.deps.store.paths(projectId);
+    const bannedWords = cleanRegisterList(ctx.bannedWords);
+    const allowedPhrases = cleanRegisterList(ctx.allowedPhrases);
     const clean: TranslationDocContext = {
       ...(typeof ctx.synopsis === 'string' && ctx.synopsis.trim() ? { synopsis: ctx.synopsis.trim() } : {}),
       ...(Array.isArray(ctx.cast)
@@ -2708,6 +2711,10 @@ export class LocalJobOrchestrator implements JobOrchestrator {
       ...(typeof ctx.pronounGuide === 'string' && ctx.pronounGuide.trim()
         ? { pronounGuide: ctx.pronounGuide.trim() }
         : {}),
+      // The words the dub must not use, and the phrases that may hold them
+      // (pipeline/register.ts, finding #14).
+      ...(bannedWords ? { bannedWords } : {}),
+      ...(allowedPhrases ? { allowedPhrases } : {}),
     };
     await writeJsonAtomic(paths.translationContextJson, clean);
     return clean;

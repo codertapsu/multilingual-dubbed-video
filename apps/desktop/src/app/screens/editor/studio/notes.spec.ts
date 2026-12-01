@@ -91,6 +91,15 @@ describe('casting notes (voices/casting.ts) in words', () => {
       'Built-in voice "Thiện Minh" is left out of shared use: it sounds like your cloned voice "Thiện Minh - Nam - Miền Bắc" (0.84).',
       'editor.cast-note.soundalike {"voice":"Thiện Minh","clone":"Thiện Minh - Nam - Miền Bắc"}',
     ],
+    // A series (finding #12).
+    [
+      "male: a series in 14 parts, so the minor speakers share every built-in voice (11 used), the main speakers' among them: each voice goes to speakers not heard in the same parts where possible.",
+      'editor.cast-note.by-parts-male {"parts":14,"k":11}',
+    ],
+    [
+      'female: in 7 part(s) two speakers heard there still share a voice: part 2 (SPEAKER_04, SPEAKER_31 on "Ngọc"); part 7 (SPEAKER_08, SPEAKER_12 on "Mai"); part 9 (SPEAKER_04, SPEAKER_40 on "Ngọc"); part 10 (SPEAKER_08, SPEAKER_51 on "Mai"); part 11 (SPEAKER_04, SPEAKER_60 on "Ngọc"); 2 more. A swap, or more voices of this gender, would part them.',
+      'editor.cast-note.part-clash-female {"n":7,"parts":"2, 7, 9, 10, 11, …"}',
+    ],
   ])('%s', (note, said) => {
     expect(describeCastNote(note, t)).toBe(said);
   });

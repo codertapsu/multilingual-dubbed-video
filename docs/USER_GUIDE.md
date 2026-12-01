@@ -199,7 +199,11 @@ drama's dub says "Điền Trung", for 田中), a line whose tone marks were drop
 a "thầy/cô" that offers two words, an untranslated line, and a name read
 character by character into something else for Vietnamese viewers (东洋, Japan,
 as "Đông Dương", which is Indochina; 香江 as "Hương Giang" instead of Hồng Kông;
-妈祖 as "Mã Tổ" or "Mẫu Tổ"). Names the world writes in Latin letters
+妈祖 as "Mã Tổ" or "Mẫu Tổ"), and a word the character sheet says to avoid in
+this story (**Words to avoid** in the editor's Project tab: in a period drama,
+"tôi" or "bạn" where the characters say "ta" and "ngươi"; **Fill in for a
+period drama (cổ trang)** adds the usual ones, with phrases such as "anh hùng"
+that hold one and are fine). Names the world writes in Latin letters
 (Eisenhower, Satan, Hiroshima, Nagasaki, the Zero fighter) are left as they
 are, and so is a line whose words need no mark ("Anh em xung quanh"). A failing line is repaired by the review model or the
 Gemma chat model during translation, and once more just before any voice is
@@ -434,7 +438,11 @@ each main speaker a voice of their gender and lets the minor speakers (a few
 lines each) share a small pool of built-in voices: 3 to 6 per gender, by how
 many minor speakers there are, or the number you set in **Voices for minor
 speakers**. Two minor speakers who answer each other get different voices
-where possible. Your cloned voices are never shared out to the crowd, and a
+where possible. A series, cast on the series itself, shares further: two
+speakers who are never in the same part can share a voice unheard, so its
+minor speakers share every built-in voice of their gender, the main
+characters' too, and speakers heard in the same part get different ones where
+possible. The notes name the parts where two of them still share one. Your cloned voices are never shared out to the crowd, and a
 built-in voice that sounds like one of your clones is left out of the pool.
 Speakers whose gender is unknown are listed with how long they speak and their
 longest lines, so you can listen and choose. You see the choice before anything

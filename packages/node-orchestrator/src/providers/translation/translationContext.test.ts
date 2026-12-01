@@ -342,6 +342,13 @@ describe('context header + rolling pairs', () => {
     expect(buildContextHeader({})).toBe('');
   });
 
+  it('says the banned words outright, with the phrases that may hold them (finding #14)', () => {
+    const header = buildContextHeader({ analysis: { bannedWords: ['tôi', 'bạn'], allowedPhrases: ['anh hùng'] } });
+    expect(header).toContain('Never use these words in the translation, the story\'s register rules them out: "tôi", "bạn"');
+    expect(header).toContain('(these phrases are fine: "anh hùng")');
+    expect(buildContextHeader({ analysis: { allowedPhrases: ['anh hùng'] } })).toBe('');
+  });
+
   it('collects the last N translated pairs, skipping missing ids', () => {
     const batch = Array.from({ length: 8 }, (_, i) => seg(`seg_${i}`, i * 1000, i * 1000 + 900, `src ${i}`));
     const byId = new Map(batch.slice(0, 7).map((s) => [s.id, `tgt ${s.id}`]));

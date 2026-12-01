@@ -400,6 +400,112 @@ describe('the minor speakers share a pool (F4)', () => {
   });
 });
 
+describe('a series shares voices between speakers of different parts (Tây Du Ký, finding #12)', () => {
+  // Three parts. M1 is in all of them; every other man is in one.
+  const parts = [
+    { index: 1, startMs: 0, endMs: 600_000 },
+    { index: 2, startMs: 600_000, endMs: 1_200_000 },
+    { index: 3, startMs: 1_200_000, endMs: 1_800_000 },
+  ];
+  const minutesIn: Record<string, Partial<Record<1 | 2 | 3, number>>> = {
+    M1: { 1: 10, 2: 10, 3: 10 },
+    M2: { 1: 20 },
+    M3: { 2: 18 },
+    M4: { 3: 16 },
+    M5: { 3: 15 },
+    A: { 1: 3 },
+    B: { 1: 2.5 },
+    C: { 2: 2 },
+    D: { 3: 1.5 },
+    E: { 3: 1.2 },
+    F: { 2: 1 },
+  };
+  // One line per speaker and part, as long as their time there.
+  const lines = Object.entries(minutesIn).flatMap(([speakerId, byPart]) =>
+    Object.entries(byPart).map(([part, minutes]) => {
+      const startMs = parts[Number(part) - 1]!.startMs + 1000;
+      return { speakerId, startMs, endMs: startMs + minutes! * 60_000 };
+    }),
+  );
+  const speakers = Object.entries(minutesIn).map(([id, byPart], i) =>
+    speaker(id, Object.values(byPart).reduce((a, b) => a + b!, 0), 'male', 100 + i * 3),
+  );
+  const voices = Array.from({ length: 5 }, (_, i) => preset(`v${i + 1}`, 'male', 100 + i * 10));
+
+  /** Per part, the voices two speakers heard there share. */
+  const sameVoiceInAPart = (cast: ReturnType<typeof proposeCast>): string[] => {
+    const voiceOf = new Map(cast.assignments.map((a) => [a.speakerId, a.voiceId]));
+    const out: string[] = [];
+    for (const part of [1, 2, 3] as const) {
+      const here = Object.keys(minutesIn).filter((id) => (minutesIn[id]![part] ?? 0) > 0);
+      for (const [i, a] of here.entries()) {
+        for (const b of here.slice(i + 1)) if (voiceOf.get(a) === voiceOf.get(b)) out.push(`part ${part}: ${a}+${b}`);
+      }
+    }
+    return out;
+  };
+
+  it('counts each speaker per part, by where the line starts', async () => {
+    const { seriesPresence } = await import('./casting.js');
+    const presence = seriesPresence(
+      [
+        { speakerId: 'A', startMs: 590_000, endMs: 620_000 },
+        { speakerId: 'A', startMs: 600_000, endMs: 630_000 },
+        { speakerId: 'B', startMs: 5_000_000, endMs: 5_060_000 },
+        { startMs: 0, endMs: 1000 },
+      ],
+      parts,
+    );
+    expect([...presence.get('A')!]).toEqual([
+      [1, 0.5],
+      [2, 0.5],
+    ]);
+    // Past the last part: in the last.
+    expect([...presence.get('B')!]).toEqual([[3, 1]]);
+  });
+
+  it('takes every built-in voice and keeps the speakers of a part apart', async () => {
+    const { dialogueAdjacency, seriesPresence } = await import('./casting.js');
+    const presence = seriesPresence(lines, parts);
+    // Before: a pool of 3 voices by turns alone, and part 3's M4 and E on one voice.
+    const plain = proposeCast(speakers, voices, { adjacency: dialogueAdjacency(lines) });
+    expect(plain.pools.male!.voices).toHaveLength(3);
+    expect(sameVoiceInAPart(plain).length).toBeGreaterThan(0);
+
+    const series = proposeCast(speakers, voices, { adjacency: dialogueAdjacency(lines), presence });
+    expect(series.pools.male!.byParts).toBe(3);
+    expect(sameVoiceInAPart(series)).toEqual([]);
+    // M1 is in every part: nobody shares his voice.
+    const m1 = series.assignments.find((a) => a.speakerId === 'M1')!.voiceId;
+    expect(series.assignments.filter((a) => a.voiceId === m1).map((a) => a.speakerId)).toEqual(['M1']);
+    expect(series.notes.some((n) => n.startsWith('male: a series in 3 parts, so the minor speakers share every built-in voice'))).toBe(true);
+    expect(series.notes.some((n) => /two speakers heard there still share a voice/.test(n))).toBe(false);
+  });
+
+  it('names the parts where two speakers still share a voice', async () => {
+    const { seriesPresence } = await import('./casting.js');
+    // Two voices for eleven men: part clashes cannot all be avoided.
+    const cast = proposeCast(speakers, voices.slice(0, 2), { presence: seriesPresence(lines, parts) });
+    const note = cast.notes.find((n) => /two speakers heard there still share a voice/.test(n));
+    expect(note).toMatch(/^male: in \d part\(s\) two speakers heard there still share a voice: part \d \(/);
+  });
+
+  it('keeps a pool the user sized, still kept apart by part', async () => {
+    const { seriesPresence } = await import('./casting.js');
+    const cast = proposeCast(speakers, voices, { presence: seriesPresence(lines, parts), minorVoices: 4 });
+    expect(cast.pools.male!.voices).toHaveLength(4);
+    expect(cast.pools.male!.byParts).toBeUndefined();
+    expect(cast.notes.some((n) => /speakers heard in the same parts, or who answer each other,/.test(n))).toBe(true);
+  });
+
+  it('casts a one-part presence like a single video', async () => {
+    const { dialogueAdjacency, seriesPresence } = await import('./casting.js');
+    const one = seriesPresence(lines, [{ index: 1, startMs: 0, endMs: 1_800_000 }]);
+    const adjacency = dialogueAdjacency(lines);
+    expect(proposeCast(speakers, voices, { adjacency, presence: one })).toEqual(proposeCast(speakers, voices, { adjacency }));
+  });
+});
+
 describe('suggestGender', () => {
   it('suggests the gender whose built-in voices the clone sounds closest to, and abstains when unsure', async () => {
     const { suggestGender } = await import('./casting.js');

@@ -68,6 +68,8 @@ import {
 } from '@videodubber/shared';
 import { buildInfo } from './buildInfo.js';
 import { HealthMonitor, installNativeCrashEvidence, takeRecoveredCrash } from './diagnostics/health.js';
+import { describeWork, RequestSpans, StallWatch } from './diagnostics/stallWatch.js';
+import { activity } from './activity/registry.js';
 import { RunActivity } from './diagnostics/runActivity.js';
 import { cpuLoadOf, ffmpegThreads, lightSlots, speakerParts, type CpuLoad } from './system/cpuAllocator.js';
 import {
@@ -169,7 +171,7 @@ import {
   type CastResult,
   type VoiceMeasure,
 } from './voices/speakerCast.js';
-import { dialogueAdjacency } from './voices/casting.js';
+import { dialogueAdjacency, seriesPresence } from './voices/casting.js';
 import { castGroups, expandCast, groupGender } from './voices/castGroups.js';
 import { registerSongRoutes } from './songs/songRoutes.js';
 import { openSuggestions, readSongSuggestions, songSuggestionsPath } from './songs/songSuggestions.js';
@@ -517,6 +519,22 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       busy: () => runActivity.anyRunning(),
     });
   health.start();
+  // The stalls themselves, logged as they end with what ran meanwhile
+  // (diagnostics/stallWatch.ts): five on 2026-12-01 stayed unexplained.
+  const requestSpans = new RequestSpans();
+  const stallWatch = new StallWatch({
+    context: (fromMs, toMs) =>
+      describeWork({
+        steps: [...runActivity.steps()].map(([projectId, step]) => ({ projectId, step })),
+        jobs: activity.list({ active: true }).map((a) => ({ kind: a.kind, ...(a.projectId ? { projectId: a.projectId } : {}) })),
+        requests: requestSpans.during(fromMs, toMs),
+      }),
+    log: (m) => {
+      console.warn(m);
+      structured.write({ level: 'warn', msg: m, event: 'stall' });
+    },
+  });
+  stallWatch.start();
   // The processor, shared between what runs at once (system/cpuAllocator.ts):
   // the working engines first, then ffmpeg jobs and speaker detection's parts
   // in what they leave. Called only once the orchestrator below is made.
@@ -790,6 +808,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   app.addHook('onClose', async () => {
     clearInterval(gateTimer);
     health.stop();
+    stallWatch.stop();
   });
 
   // What downloads do while a dub runs, here: the user's choice and what it
@@ -865,6 +884,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // up (claude-dubber, 2026-11-23).
   const slowTimers = new WeakMap<FastifyRequest, NodeJS.Timeout>();
   app.addHook('onRequest', (req, _reply, done) => {
+    // An event stream stays open for hours: it would be "during" every stall.
+    if (!String(req.headers.accept ?? '').includes('text/event-stream')) {
+      requestSpans.begin(req.id, `${req.method} ${req.url.split('?')[0]}`, performance.now());
+    }
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
       const started = Date.now();
       const mcpRequestId = req.headers['x-request-id'];
@@ -899,6 +922,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
   // change (not the screens' polling). The plugin sends its tool call's id as
   // X-Request-Id, so its errors can point at these lines.
   app.addHook('onResponse', async (req, reply) => {
+    requestSpans.end(req.id, performance.now());
     const slow = slowTimers.get(req);
     if (slow) clearTimeout(slow);
     const ms = Math.round(reply.elapsedTime);
@@ -929,6 +953,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
         ...(health.latest() ? { latest: health.latest()! } : {}),
         peak: health.peak(),
         samples: health.samples(),
+        ...(stallWatch.stalls().length > 0 ? { stalls: stallWatch.stalls() } : {}),
         ...(options.recoveredCrash ? { recoveredFrom: options.recoveredCrash } : {}),
       };
     },
@@ -3791,11 +3816,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
         // Who answers whom, between characters; a swap may name any of a character's ids.
         const byCharacter = voiced.map((l) => (l.speakerId && leadOf.has(l.speakerId) ? { ...l, speakerId: leadOf.get(l.speakerId)! } : l));
         const swaps = body.swaps?.map((s) => ({ ...s, speakerId: leadOf.get(s.speakerId) ?? s.speakerId }));
+        // A series: where each character talks, per part. Its pools may use
+        // every built-in voice and keep the speakers of a part apart
+        // (claude-dubber, Tây Du Ký, 2026-12-01, finding #12).
+        const plan = project.series?.role === 'parent' ? await series.readPlan(project) : undefined;
+        const presence = plan && plan.parts.length >= 2 ? seriesPresence(byCharacter, plan.parts) : undefined;
         const proposal = expandCast(
           withSwaps(
             proposeCast(speakers, voices, {
               ...(minorVoices ? { minorVoices } : {}),
               adjacency: dialogueAdjacency(byCharacter),
+              ...(presence ? { presence } : {}),
               minorPool,
               ...(leads ? { leads } : {}),
               // A voice swapped onto a speaker is that speaker's alone.
@@ -3960,7 +3991,21 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       try {
         const saved = await orchestrator.saveTranslationContext(req.params.id, req.body?.context ?? {});
         if (req.query?.applyToParts === 'true' || req.query?.applyToParts === '1') {
-          return { context: saved, parts: await forEachPart(req.params.id, (id) => orchestrator.saveTranslationContext(id, saved)) };
+          // A part waiting in the queue takes the sheet where it waits: a part
+          // reads it when its text steps start, never before. Skipped, a ban on
+          // "tôi" reached Tây Du Ký's queued parts only by pausing them
+          // (claude-dubber, 2026-12-01, finding #14). A running part is still
+          // left alone, and the answer says so.
+          const parts = await forEachPart(
+            req.params.id,
+            async (id) => {
+              const before = stableJson(await orchestrator.getTranslationContext(id));
+              const after = await orchestrator.saveTranslationContext(id, saved);
+              return stableJson(after) === before ? UNCHANGED : undefined;
+            },
+            { whileQueued: true },
+          );
+          return { context: saved, parts };
         }
         return { context: saved };
       } catch (err) {

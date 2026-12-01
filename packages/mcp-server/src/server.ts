@@ -599,7 +599,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     guarded(async ({ bundle }, ctx) => {
       type R = { t?: string; level: string; msg: string; projectId?: string; mcpRequestId?: string };
       type D = {
-        health: { version: string; commit?: string; uptimeSec: number; heapLimitMb: number; latest?: { rssMb: number; heapUsedMb: number; lagP99Ms: number; lagMaxMs: number; freeRamShare: number }; peak: { rssMb: number; lagMaxMs: number }; recoveredFrom?: { at: string; codeHex?: string; meaning?: string } };
+        health: { version: string; commit?: string; uptimeSec: number; heapLimitMb: number; latest?: { rssMb: number; heapUsedMb: number; lagP99Ms: number; lagMaxMs: number; freeRamShare: number }; peak: { rssMb: number; lagMaxMs: number }; stalls?: { at: string; heldMs: number; during: string }[]; recoveredFrom?: { at: string; codeHex?: string; meaning?: string } };
         gpu: { name: string; memoryUsedMb: number; memoryTotalMb: number; utilizationPct: number }[] | null;
         laneOwner?: string;
         queue: { running: { projectId: string }[]; entries: { projectId: string; reason: string }[] } | null;
@@ -619,6 +619,10 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         h.latest
           ? `Memory ${Math.round(h.latest.rssMb)} MB (peak ${Math.round(h.peak.rssMb)}, heap limit ${h.heapLimitMb} MB); event-loop delay p99 ${h.latest.lagP99Ms} ms (worst ${h.peak.lagMaxMs} ms); free RAM ${Math.round(h.latest.freeRamShare * 100)}%.`
           : 'No health sample yet (one is taken every minute).',
+        // When the app answered nothing for a second or more, and what ran then (absent before 0.26).
+        ...(h.stalls?.length
+          ? ['Event loop held (the app answered nothing meanwhile):', ...h.stalls.slice(-5).map((st) => `- ${(st.heldMs / 1000).toFixed(1)} s, until ${st.at}, during: ${st.during}`)]
+          : []),
         d.gpu
           ? `GPU: ${d.gpu.map((g) => `${g.name} ${g.memoryUsedMb}/${g.memoryTotalMb} MB, ${g.utilizationPct}% busy`).join('; ')}.`
           : 'GPU: no NVIDIA card answered.',
@@ -2145,7 +2149,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Transcript and translation',
       description:
-        'The lines of a project: id, time slot (a series part\'s times are its own: 0 is its window\'s start, which get_series shows), spoken-length budget for the dub language ("≤13 syllables (aim 11)", at the voice\'s measured pace, counting up to a second of the pause after the line), the original text and (=>) the translation with its length in [brackets], and how the dub fits ("fit 1.20x ok", "timing-conflict"). "NEEDS FIX" marks lines the app\'s checks rejected (foreign script, a pinyin or rōmaji name, "a/b" alternatives, no diacritics, a name read as something else). filter="attention" lists only lines that need work: untranslated, flagged, over budget, out of time, or with out-of-date voices. "SONG" marks a line kept as the original song (no voice; mark_song), "SONG?" one the app suggests is sung (never applied by itself); filter="songs" lists both. Pages through long videos with offset/limit.',
+        'The lines of a project: id, time slot (a series part\'s times are its own: 0 is its window\'s start, which get_series shows), spoken-length budget for the dub language ("≤13 syllables (aim 11)", at the voice\'s measured pace, counting up to a second of the pause after the line), the original text and (=>) the translation with its length in [brackets], and how the dub fits ("fit 1.20x ok", "timing-conflict"). "NEEDS FIX" marks lines the app\'s checks rejected (foreign script, a pinyin or rōmaji name, "a/b" alternatives, no diacritics, a name read as something else, "register": a word the character sheet bans, see set_translation_context bannedWords). filter="attention" lists only lines that need work: untranslated, flagged, over budget, out of time, or with out-of-date voices. "SONG" marks a line kept as the original song (no voice; mark_song), "SONG?" one the app suggests is sung (never applied by itself); filter="songs" lists both. Pages through long videos with offset/limit.',
       inputSchema: z.object({
         projectId: z.string(),
         offset: z.number().int().min(0).default(0),
@@ -2306,7 +2310,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Choose a voice for each speaker',
       description:
-        'Propose (and with apply=true, save) a voice for every detected speaker by gender: the user\'s own cloned voices first, then built-in ones, to the speakers heard most in the lines that will be voiced (lines kept as the original song count for nothing, and a speaker who only sings gets no voice). It casts CHARACTERS: the speaker ids the character sheet gives one name (one cast entry per id, set_translation_context) are ranked by their talk time together and get one voice. The user\'s lead voices (Voices → Lead voices, up to 3 per gender, in order) go first of all to the most-heard characters; a narrator or a system voice (its role or name in the sheet says so) takes neither a lead voice nor a clone. Within a gender the voices go by pitch rank (higher speaker, higher voice), by voice print only when that is clearly better than chance. The speakers past the distinct voices (minor speakers) share a POOL of voices per gender: 3-6 by how many there are (minorVoices sets it, saved with apply), built-in voices no main speaker has, then the voices of the least-heard cast speakers, never a clone unless the user picks one (minorPool); speakers who answer each other get different pool voices where possible. Built-in voices that sound like one of the user\'s clones are left out of shared use and named. Speakers of unknown gender are listed with their three longest lines and talk time: they keep the project voice until someone sets them (swaps). A cloned voice whose gender the user has not confirmed is left out of the proposal, which then says so first; apply=true is refused while any is left out, unless allowWithoutClones=true (the user agreed to a cast without them). Ask the user to confirm them in Voices → My voices instead when you can: their rule is their clones first. Show the user the pairing and let them swap before applying. applyToParts=true saves it on every part of a series.',
+        'Propose (and with apply=true, save) a voice for every detected speaker by gender: the user\'s own cloned voices first, then built-in ones, to the speakers heard most in the lines that will be voiced (lines kept as the original song count for nothing, and a speaker who only sings gets no voice). It casts CHARACTERS: the speaker ids the character sheet gives one name (one cast entry per id, set_translation_context) are ranked by their talk time together and get one voice. The user\'s lead voices (Voices → Lead voices, up to 3 per gender, in order) go first of all to the most-heard characters; a narrator or a system voice (its role or name in the sheet says so) takes neither a lead voice nor a clone. Within a gender the voices go by pitch rank (higher speaker, higher voice), by voice print only when that is clearly better than chance. The speakers past the distinct voices (minor speakers) share a POOL of voices per gender: 3-6 by how many there are (minorVoices sets it, saved with apply), built-in voices no main speaker has, then the voices of the least-heard cast speakers, never a clone unless the user picks one (minorPool); speakers who answer each other get different pool voices where possible. On a series (cast on the series itself), the pool takes every built-in voice of the gender, those of the main speakers included, unless minorVoices or minorPool says otherwise: speakers who are not in the same parts share a voice, and speakers heard in the same parts get different ones where possible; the notes name the parts where two still share one. Built-in voices that sound like one of the user\'s clones are left out of shared use and named. Speakers of unknown gender are listed with their three longest lines and talk time: they keep the project voice until someone sets them (swaps). A cloned voice whose gender the user has not confirmed is left out of the proposal, which then says so first; apply=true is refused while any is left out, unless allowWithoutClones=true (the user agreed to a cast without them). Ask the user to confirm them in Voices → My voices instead when you can: their rule is their clones first. Show the user the pairing and let them swap before applying. applyToParts=true saves it on every part of a series.',
       inputSchema: z.object({
         projectId: z.string(),
         apply: z.boolean().default(false),
@@ -2327,7 +2331,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
           .min(0)
           .max(12)
           .optional()
-          .describe('How many voices the minor speakers of each gender share (1-12); 0 = automatic (3-6). Saved as the project\'s setting with apply.'),
+          .describe('How many voices the minor speakers of each gender share (1-12); 0 = automatic (3-6, or on a series every built-in voice, kept apart by part). Saved as the project\'s setting with apply.'),
         minorPool: z
           .object({ male: z.array(z.string()).optional(), female: z.array(z.string()).optional() })
           .optional()
@@ -2345,7 +2349,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         defaults: { male?: string; female?: string };
         unassigned: string[];
         notes: string[];
-        pools?: Partial<Record<'male' | 'female', { minorSpeakers: number; size: number; voices: PoolVoice[] }>>;
+        pools?: Partial<Record<'male' | 'female', { minorSpeakers: number; size: number; voices: PoolVoice[]; byParts?: number }>>;
         soundalikes?: { voiceId: string; name: string; cloneName: string; similarity: number }[];
         unknown?: { speakerId: string; minutes: number; lines: number; samples: { id: string; text: string; startMs?: number }[] }[];
         applied?: boolean;
@@ -2381,7 +2385,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         const pool = res.pools?.[g];
         if (!pool) return [];
         return [
-          `Minor ${g} speakers: ${pool.minorSpeakers} share ${pool.voices.length} voice(s) (speakers who answer each other get different ones):`,
+          `Minor ${g} speakers: ${pool.minorSpeakers} share ${pool.voices.length} voice(s) (${pool.byParts ? `a series in ${pool.byParts} parts: speakers heard in the same parts, or who answer each other, get different ones` : 'speakers who answer each other get different ones'}):`,
           ...pool.voices.map(
             (v) =>
               `  - ${v.name} (${v.voiceId}, ${v.from === 'spare' ? 'a built-in no main speaker has' : v.from === 'picked' ? 'picked' : `also ${v.sharedWith}'s voice`}): ${v.speakers.length} speaker(s): ${v.speakers.join(', ')}`,
@@ -2763,7 +2767,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Write the character sheet',
       description:
-        'Set the synopsis, cast, glossary, forms-of-address plan and/or source corrections. Given fields replace the old ones; omitted fields are kept. Map each detected speaker to its character with cast[].speakerId ("SPEAKER_03"): the speaker ids decide the forms of address in the translation. corrections fix what speech-to-text mishears before translating ({heard:"枪人", is:"羌人"}). Does not re-translate by itself: redo from the translation step (start_dubbing fromStep="translation"). On a series, applyToParts=true saves it on every part too.',
+        'Set the synopsis, cast, glossary, forms-of-address plan, banned words and/or source corrections. Given fields replace the old ones; omitted fields are kept. Map each detected speaker to its character with cast[].speakerId ("SPEAKER_03"): the speaker ids decide the forms of address in the translation. corrections fix what speech-to-text mishears before translating ({heard:"枪人", is:"羌人"}). bannedWords are words the dub must never use in this story (a period drama: "tôi", "bạn", "anh", "em"): the prompts are told, and a line using one outside allowedPhrases, the cast\'s names and the glossary is flagged NEEDS FIX (register) and repaired before voicing. Does not re-translate by itself: redo from the translation step (start_dubbing fromStep="translation"), or from "refine" to only check and repair the lines already translated against new bannedWords. On a series, applyToParts=true saves it on every part too, parts waiting in the queue included (where they wait); a part being dubbed is skipped, with the reason.',
       inputSchema: z.object({
         projectId: z.string(),
         synopsis: z.string().optional(),
@@ -2785,6 +2789,14 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
         glossary: z.array(z.object({ source: z.string(), target: z.string() })).optional(),
         pronounGuide: z.string().optional().describe('Who calls whom what, e.g. "Ngộ Không xưng ta, gọi Bát Giới là ngươi".'),
         corrections: z.array(z.object({ heard: z.string(), is: z.string() })).optional().describe('Source text fixes applied before translating: what was heard -> what is said.'),
+        bannedWords: z
+          .array(z.string())
+          .optional()
+          .describe('Words or phrases the dub must not use in this story, matched as whole words, case aside: for a Vietnamese period drama (cổ trang) "tôi", "chúng tôi", "bạn", "các bạn", "anh", "em", "chị", "cậu", "chúng mày". [] removes them all.'),
+        allowedPhrases: z
+          .array(z.string())
+          .optional()
+          .describe('Phrases that hold a banned word and are fine: "anh hùng", "anh minh", "tôi luyện", "bề tôi", "bạn bè". The cast\'s names and the glossary\'s renderings are allowed without being listed.'),
         applyToParts: z.boolean().default(false),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -2795,16 +2807,16 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
       const { context } = await api.get<{ context: TranslationDocContext | null }>(url, { signal });
       const next: TranslationDocContext = { ...(context ?? {}) };
       for (const [k, v] of Object.entries(fields)) if (v !== undefined) (next as Record<string, unknown>)[k] = v;
-      const res = await api.put<{ parts?: { projectId: string; index: number; ok: boolean; skipped?: string; error?: string }[] }>(
-        `${url}${applyToParts ? '?applyToParts=true' : ''}`,
-        { context: next },
-        { signal },
-      );
+      const res = await api.put<{
+        parts?: { projectId: string; index: number; ok: boolean; queued?: boolean; unchanged?: boolean; skipped?: string; error?: string }[];
+      }>(`${url}${applyToParts ? '?applyToParts=true' : ''}`, { context: next }, { signal });
       if (res?.parts) {
         const changed = res.parts.filter((p) => p.ok);
+        const queued = res.parts.filter((p) => p.ok && p.queued && !p.unchanged);
         return text(
           [
             `Saved the character sheet on the series and ${changed.length} of ${res.parts.length} part(s).`,
+            ...(queued.length > 0 ? [`Saved where they wait in the queue: part(s) ${queued.map((p) => p.index).join(', ')}.`] : []),
             ...res.parts.filter((p) => !p.ok).map((p) => `- part ${p.index} (${p.projectId}): ${p.skipped ? `skipped, ${p.skipped}` : `failed: ${p.error ?? '?'}`}`),
             'Parts not translated yet use it when they translate. To apply it to a translated part, redo that part from "translation" (start_dubbing projectId=<part> fromStep="translation").',
           ].join('\n'),

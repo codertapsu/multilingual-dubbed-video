@@ -22,7 +22,7 @@ export interface CastProposalView {
   unconfirmed: { voiceId: string; name: string }[];
   notes: string[];
   /** Per gender, the voices its minor speakers share (absent from an older backend). */
-  pools?: Partial<Record<'male' | 'female', { minorSpeakers: number; size: number; voices: CastPoolVoiceView[] }>>;
+  pools?: Partial<Record<'male' | 'female', { minorSpeakers: number; size: number; voices: CastPoolVoiceView[]; byParts?: number }>>;
   /** Built-in voices left out of shared use: they sound like one of the user's clones. */
   soundalikes?: { voiceId: string; name: string; cloneId: string; cloneName: string; similarity: number }[];
   /** Speakers of unknown gender, with their three longest lines and talk time. */

@@ -28,7 +28,14 @@
  * one of the user's clones are left out of shared use (and named), and voice
  * a main speaker only when that gives every speaker a voice of their own
  * (otherwise two main characters would sound alike). A speaker of unknown
- * gender keeps the project voice. Pure.
+ * gender keeps the project voice.
+ *
+ * A series shares further (claude-dubber, Tây Du Ký, 2026-12-01, #12): two
+ * speakers who are never in the same part can share a voice unheard. So the
+ * pool of a series takes every built-in voice of the gender, the main
+ * speakers' too, and a minor speaker goes where the speakers on the voice are
+ * least heard in its parts (CastOptions.presence). 96 minor men had shared 3
+ * voices there, and three named characters of part 7 spoke with one. Pure.
  */
 
 export type CastGender = 'female' | 'male';
@@ -100,9 +107,17 @@ export interface CastPoolVoice {
 export interface CastPool {
   /** Speakers past the distinct voices. */
   minorSpeakers: number;
-  /** Voices wanted for them: settings.minorVoices, or clamp(ceil(minor / 10), 3, 6). */
+  /**
+   * Voices wanted for them: settings.minorVoices, or clamp(ceil(minor / 10), 3, 6);
+   * in a series, every built-in voice the gender has (see `byParts`).
+   */
   size: number;
   voices: CastPoolVoice[];
+  /**
+   * A series in this many parts: the pool took every built-in voice of the
+   * gender, and speakers heard in the same parts were kept on different ones.
+   */
+  byParts?: number;
 }
 
 /** A built-in voice left out of shared use: it sounds like one of the user's clones. */
@@ -137,6 +152,9 @@ export interface CastProposal {
 /** How often two speakers' turns follow each other (dialogueAdjacency). */
 export type DialogueAdjacency = ReadonlyMap<string, ReadonlyMap<string, number>>;
 
+/** A speaker's minutes in each part of a series, by the part's number (seriesPresence). */
+export type SeriesPresence = ReadonlyMap<string, ReadonlyMap<number, number>>;
+
 export interface CastOptions {
   /** settings.minorVoices: voices per gender for the minor speakers. */
   minorVoices?: number;
@@ -156,6 +174,12 @@ export interface CastOptions {
   pins?: readonly { speakerId: string; voiceId: string }[];
   /** Who answers whom: minor speakers with adjacent turns get different pool voices. */
   adjacency?: DialogueAdjacency;
+  /**
+   * A series: where each speaker talks, per part. Two speakers who never share
+   * a part can share a voice unheard, so the pool takes every built-in voice
+   * and keeps the speakers of a part apart (finding #12).
+   */
+  presence?: SeriesPresence;
   /** The pool the user picked per gender (voice ids; clones allowed): replaces the automatic one. */
   minorPool?: Partial<Record<CastGender, readonly string[]>>;
   /** Override of {@link SOUNDALIKE_COSINE} (tests). */
@@ -179,6 +203,79 @@ export const MAX_MINOR_VOICES = 12;
 
 /** Two turns this close are an exchange (one speaker answers the other). */
 export const DIALOGUE_GAP_MS = 5000;
+
+/** Two speakers each heard this long in one part, on one voice, are named in a note (claude-dubber's threshold). */
+export const CLASH_REPORT_MINUTES = 0.3;
+
+/**
+ * Each speaker's minutes in each part of a series, from the series' lines and
+ * its parts' windows: a line counts in the part where it starts (before the
+ * first part, in the first; past the last, in the last). Pure.
+ */
+export function seriesPresence(
+  lines: readonly { speakerId?: string; startMs: number; endMs: number }[],
+  parts: readonly { index: number; startMs: number; endMs: number }[],
+): Map<string, Map<number, number>> {
+  const sorted = [...parts].sort((a, b) => a.startMs - b.startMs);
+  const out = new Map<string, Map<number, number>>();
+  if (sorted.length === 0) return out;
+  for (const l of lines) {
+    if (!l.speakerId) continue;
+    // The last part starting at or before the line (binary search).
+    let lo = 0;
+    let hi = sorted.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (sorted[mid]!.startMs <= l.startMs) lo = mid;
+      else hi = mid - 1;
+    }
+    const part = sorted[lo]!.index;
+    const row = out.get(l.speakerId) ?? new Map<number, number>();
+    row.set(part, (row.get(part) ?? 0) + Math.max(0, l.endMs - l.startMs) / 60_000);
+    out.set(l.speakerId, row);
+  }
+  return out;
+}
+
+/** The parts a presence map knows of. */
+function partCount(presence: SeriesPresence | undefined): number {
+  const parts = new Set<number>();
+  for (const row of presence?.values() ?? []) for (const p of row.keys()) parts.add(p);
+  return parts.size;
+}
+
+/** Minutes two speakers are heard in the same parts: per part, the lesser of their two. Pure. */
+function together(a: ReadonlyMap<number, number> | undefined, b: ReadonlyMap<number, number> | undefined): number {
+  if (!a || !b) return 0;
+  let t = 0;
+  for (const [part, m] of a) {
+    const o = b.get(part);
+    if (o !== undefined) t += Math.min(m, o);
+  }
+  return t;
+}
+
+/**
+ * The parts where two speakers of one pool voice (its main speaker included)
+ * are each heard {@link CLASH_REPORT_MINUTES} or more: per part, the first
+ * such voice, in part order. Pure.
+ */
+function partClashes(pool: readonly CastPoolVoice[], presence: SeriesPresence): { part: number; voice: string; speakers: string[] }[] {
+  const byPart = new Map<number, { voice: string; speakers: string[] }>();
+  for (const v of pool) {
+    const inPart = new Map<number, string[]>();
+    for (const o of [...(v.sharedWith ? [v.sharedWith] : []), ...v.speakers]) {
+      for (const [part, minutes] of presence.get(o) ?? new Map<number, number>()) {
+        if (minutes < CLASH_REPORT_MINUTES) continue;
+        inPart.set(part, [...(inPart.get(part) ?? []), o]);
+      }
+    }
+    for (const [part, speakers] of inPart) {
+      if (speakers.length >= 2 && !byPart.has(part)) byPart.set(part, { voice: v.name, speakers });
+    }
+  }
+  return [...byPart.entries()].sort((a, b) => a[0] - b[0]).map(([part, c]) => ({ part, ...c }));
+}
 
 /** Cosine similarity of two prints (0 when either is missing or empty). Pure. */
 export function cosine(a: readonly number[] | undefined, b: readonly number[] | undefined): number {
@@ -290,27 +387,38 @@ function pair(speakers: readonly CastSpeaker[], voices: readonly CastVoice[], no
 
 /**
  * The minor speakers of one gender on their pool, most-heard first: each
- * takes the pool voice none of whose speakers it answers (dialogueAdjacency),
- * then the one with the fewest speakers, then the least heard: a rotation
- * that spreads the biggest minor parts first. Mutates the pool. Pure otherwise.
+ * takes the pool voice whose speakers it clashes with least, then the one
+ * with the fewest speakers, then the least heard: a rotation that spreads the
+ * biggest minor parts first. A clash is a turn one answers the other in
+ * (dialogueAdjacency); in a series also twice the minutes the two are heard
+ * in the same parts (claude-dubber's weights, which kept 107 men of Tây Du Ký
+ * apart on 11 voices). Mutates the pool. Pure otherwise.
  */
-function rotate(minors: readonly CastSpeaker[], pool: CastPoolVoice[], adjacency: DialogueAdjacency | undefined): CastAssignment[] {
+function rotate(
+  minors: readonly CastSpeaker[],
+  pool: CastPoolVoice[],
+  adjacency: DialogueAdjacency | undefined,
+  presence?: SeriesPresence,
+): CastAssignment[] {
   const owners = pool.map((p) => new Set<string>(p.sharedWith ? [p.sharedWith] : []));
-  const conflicts = (speakerId: string, i: number): number => {
+  const clash = (speakerId: string, i: number): number => {
     const row = adjacency?.get(speakerId);
-    if (!row) return 0;
+    const mine = presence?.get(speakerId);
     let n = 0;
-    for (const o of owners[i]!) n += row.get(o) ?? 0;
+    for (const o of owners[i]!) {
+      n += row?.get(o) ?? 0;
+      if (mine) n += 2 * together(mine, presence!.get(o));
+    }
     return n;
   };
   const out: CastAssignment[] = [];
   for (const m of minors) {
     let best = 0;
-    let bestCost = Number.POSITIVE_INFINITY;
+    let bestKey: readonly [number, number, number] | undefined;
     for (let i = 0; i < pool.length; i++) {
-      const cost = conflicts(m.speakerId, i) * 1e9 + pool[i]!.speakers.length * 1e4 + pool[i]!.minutes;
-      if (cost < bestCost) {
-        bestCost = cost;
+      const key = [clash(m.speakerId, i), pool[i]!.speakers.length, pool[i]!.minutes] as const;
+      if (!bestKey || key[0] < bestKey[0] || (key[0] === bestKey[0] && (key[1] < bestKey[1] || (key[1] === bestKey[1] && key[2] < bestKey[2])))) {
+        bestKey = key;
         best = i;
       }
     }
@@ -450,26 +558,37 @@ export function proposeCast(speakers: readonly CastSpeaker[], voices: readonly C
     for (const v of asked.filter((v) => v.mainOnly)) {
       notes.push(`"${v.name}" is kept for one main character: it is not one of the voices the minor speakers share.`);
     }
-    const size = picked.length > 0 ? picked.length : minorPoolSize(minors.length, opts.minorVoices);
-    const want = picked.length > 0 ? picked.length : Math.max(1, Math.min(size, minors.length));
+    const spare = presets.filter((v) => !mainOf.has(v.voiceId) && !soundalike.has(v.voiceId));
+    // Built-ins only, never a clone: a clone on the crowd is what F4 was.
+    const reusable = mains
+      .filter((a) => voiceById.get(a.voiceId)?.kind === 'preset' && !soundalike.has(a.voiceId))
+      .sort((a, b) => (minutesOf.get(a.speakerId) ?? 0) - (minutesOf.get(b.speakerId) ?? 0));
+    // A series (two parts or more): speakers of different parts can share a
+    // voice unheard. Unless the user sized the pool or picked its voices, it
+    // takes every built-in voice of the gender, the main speakers' too (each
+    // with its main speaker on it), and rotate() keeps the speakers of a part
+    // apart. Tây Du Ký's 96 minor men shared 3 voices, and three named
+    // characters of part 7 spoke with one (claude-dubber, 2026-12-01, #12).
+    const parts = partCount(opts.presence);
+    const presence = parts >= 2 ? opts.presence : undefined;
+    const byParts = presence !== undefined && picked.length === 0 && opts.minorVoices === undefined;
+    const size =
+      picked.length > 0 ? picked.length : byParts ? spare.length + reusable.length : minorPoolSize(minors.length, opts.minorVoices);
+    const want = picked.length > 0 || byParts ? size : Math.max(1, Math.min(size, minors.length));
     const pool: CastPoolVoice[] = [];
     const sharedWith = (voiceId: string): { sharedWith?: string } => (mainOf.has(voiceId) ? { sharedWith: mainOf.get(voiceId)! } : {});
     if (picked.length > 0) {
       for (const v of picked) pool.push({ voiceId: v.voiceId, name: v.name, from: 'picked', ...sharedWith(v.voiceId), speakers: [], minutes: 0 });
     } else {
-      const spare = presets.filter((v) => !mainOf.has(v.voiceId) && !soundalike.has(v.voiceId));
       for (const v of spare.slice(0, want)) pool.push({ voiceId: v.voiceId, name: v.name, from: 'spare', speakers: [], minutes: 0 });
       if (pool.length < want) {
-        // Built-ins only, never a clone: a clone on the crowd is what F4 was.
-        const reusable = mains
-          .filter((a) => voiceById.get(a.voiceId)?.kind === 'preset' && !soundalike.has(a.voiceId))
-          .sort((a, b) => (minutesOf.get(a.speakerId) ?? 0) - (minutesOf.get(b.speakerId) ?? 0));
         const spareCount = pool.length;
         for (const a of reusable.slice(0, want - pool.length)) {
           pool.push({ voiceId: a.voiceId, name: a.voiceName, from: 'reused', sharedWith: a.speakerId, speakers: [], minutes: 0 });
         }
         const reused = pool.filter((p) => p.from === 'reused');
-        if (minors.length > 0 && reused.length > 0) {
+        // A series shares the main speakers' voices by design, not for want of spare ones.
+        if (!byParts && minors.length > 0 && reused.length > 0) {
           notes.push(
             `${gender}: ${spareCount === 0 ? 'no spare built-in voice' : `only ${spareCount} spare built-in voice(s)`}, so the voices of the least-heard cast speaker(s) ${reused.map((p) => p.sharedWith).join(', ')} are shared too.`,
           );
@@ -484,11 +603,32 @@ export function proposeCast(speakers: readonly CastSpeaker[], voices: readonly C
     }
     defaults[gender] = pool[0]!.voiceId;
     if (minors.length === 0) continue;
-    assignments.push(...rotate(minors, pool, opts.adjacency));
-    pools[gender] = { minorSpeakers: minors.length, size, voices: pool };
+    assignments.push(...rotate(minors, pool, opts.adjacency, presence));
+    // Every built-in was offered to a series: the ones no minor speaker took are not its pool.
+    const used = byParts ? pool.filter((p) => p.speakers.length > 0) : pool;
+    pools[gender] = { minorSpeakers: minors.length, size, voices: used, ...(byParts ? { byParts: parts } : {}) };
     notes.push(
-      `${gender}: ${minors.length} minor speaker(s) share ${pool.length} voice(s), about ${Math.round(minors.length / pool.length)} each; speakers who answer each other get different voices where possible.`,
+      `${gender}: ${minors.length} minor speaker(s) share ${used.length} voice(s), about ${Math.round(minors.length / used.length)} each; ${
+        presence ? 'speakers heard in the same parts, or who answer each other,' : 'speakers who answer each other'
+      } get different voices where possible.`,
     );
+    if (byParts) {
+      notes.push(
+        `${gender}: a series in ${parts} parts, so the minor speakers share every built-in voice (${used.length} used), the main speakers' among them: each voice goes to speakers not heard in the same parts where possible.`,
+      );
+    }
+    if (presence) {
+      const clashes = partClashes(used, presence);
+      if (clashes.length > 0) {
+        const shown = clashes
+          .slice(0, 5)
+          .map((c) => `part ${c.part} (${c.speakers.join(', ')} on "${c.voice}")`)
+          .join('; ');
+        notes.push(
+          `${gender}: in ${clashes.length} part(s) two speakers heard there still share a voice: ${shown}${clashes.length > 5 ? `; ${clashes.length - 5} more` : ''}. A swap, or more voices of this gender, would part them.`,
+        );
+      }
+    }
   }
   for (const s of soundalikes) {
     notes.push(`Built-in voice "${s.name}" is left out of shared use: it sounds like your cloned voice "${s.cloneName}" (${s.similarity.toFixed(2)}).`);

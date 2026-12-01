@@ -29,7 +29,7 @@
  * audioPath are skipped (they contribute only silence).
  */
 
-import { mkdtempSync, rmSync, statfsSync } from 'node:fs';
+import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppErrorException, type AlignedSegment, type TimeStretchEngine } from '@videodubber/shared';
@@ -78,11 +78,11 @@ export function estimateTimelineTmpBytes(clipCount: number, totalDurationMs: num
  * chunked-build intermediates, instead of a cryptic ENOSPC partway through.
  * Skipped silently when `statfs` is unavailable on the platform.
  */
-function assertTmpSpace(requiredBytes: number): void {
+async function assertTmpSpace(requiredBytes: number): Promise<void> {
   if (requiredBytes <= 0) return;
   let availBytes: number;
   try {
-    const s = statfsSync(tmpdir());
+    const s = await fsp.statfs(tmpdir());
     availBytes = s.bavail * s.bsize;
   } catch {
     return; // statfs unsupported here — don't block the build on a missing guard
@@ -423,7 +423,7 @@ const NO_CAPABILITIES: StretchCapabilities = { ffmpegFilter: false, cli: false }
 async function resolveStretchMechanisms(
   clips: TimelineClip[],
   engine: TimeStretchEngine | undefined,
-  cliTmpDir: () => string,
+  cliTmpDir: () => Promise<string>,
 ): Promise<TimelineStretchSummary> {
   const needsStretch = (c: TimelineClip): boolean =>
     c.speedRatio !== undefined && Number.isFinite(c.speedRatio) && Math.abs(c.speedRatio - 1) >= 1e-3;
@@ -441,7 +441,7 @@ async function resolveStretchMechanisms(
       clip.stretchWith = 'rubberband';
       rubberbandFilter += 1;
     } else if (shouldUseRubberband(clip.speedRatio, engine, caps.cli)) {
-      const stretchedPath = join(cliTmpDir(), `stretched_${String(i).padStart(4, '0')}.wav`);
+      const stretchedPath = join(await cliTmpDir(), `stretched_${String(i).padStart(4, '0')}.wav`);
       try {
         const ratio = clip.speedRatio!;
         await stretchWithRubberbandCli(clip.audioPath, stretchedPath, ratio);
@@ -505,10 +505,12 @@ export async function buildTtsTimeline(
 
   // Resolve the stretch mechanism per clip (rubberband filter / CLI / atempo).
   // The CLI path needs a scratch dir for pre-stretched clips; create it lazily
-  // and clean it up with the rest of the temp state.
+  // and clean it up with the rest of the temp state. Every call on the disk
+  // here is asynchronous: this runs inside the orchestrator, where a
+  // synchronous one holds every request of the app (exec.ts, atomic.ts).
   let stretchTmpDir: string | undefined;
-  const cliTmpDir = (): string => {
-    stretchTmpDir ??= mkdtempSync(join(tmpdir(), 'vd-stretch-'));
+  const cliTmpDir = async (): Promise<string> => {
+    stretchTmpDir ??= await fsp.mkdtemp(join(tmpdir(), 'vd-stretch-'));
     return stretchTmpDir;
   };
 
@@ -531,8 +533,19 @@ export async function buildTtsTimeline(
       stretch,
     };
   } finally {
-    if (stretchTmpDir) rmSync(stretchTmpDir, { recursive: true, force: true });
+    if (stretchTmpDir) await removeScratch(stretchTmpDir);
   }
+}
+
+/**
+ * Remove a scratch directory without holding the backend. The chunked mix's
+ * holds one full-length WAV per group of clips: gigabytes on a long video,
+ * which a synchronous rmSync deleted in one turn of the event loop at the end
+ * of every such mix, while the app answered nothing. A leftover is only a
+ * file in the temp directory: never a reason to fail the mix.
+ */
+async function removeScratch(dir: string): Promise<void> {
+  await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => undefined);
 }
 
 /**
@@ -581,8 +594,8 @@ async function buildChunkedTimeline(
   opts: RunOptions,
   concurrency: number,
 ): Promise<{ outputPath: string; durationMs: number }> {
-  assertTmpSpace(estimateTimelineTmpBytes(clips.length, totalDurationMs));
-  const tmpDir = mkdtempSync(join(tmpdir(), 'vd-tts-'));
+  await assertTmpSpace(estimateTimelineTmpBytes(clips.length, totalDurationMs));
+  const tmpDir = await fsp.mkdtemp(join(tmpdir(), 'vd-tts-'));
   try {
     const intermediates = await mixGroupsToIntermediates(
       chunkClips(clips),
@@ -614,6 +627,6 @@ async function buildChunkedTimeline(
 
     return { outputPath, durationMs: await probeDurationMs(outputPath) };
   } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
+    await removeScratch(tmpDir);
   }
 }

@@ -75,4 +75,35 @@ describe('settings of a dub waiting in the queue', () => {
     expect(error.remediation).toContain('pause it (it keeps its work)');
     await orchestrator.cancelJob(project.id);
   });
+
+  it("gives a series' sheet to a part waiting in the queue, where it waits (claude-dubber, 2026-12-01, #14)", async () => {
+    // A ban on "tôi" reached Tây Du Ký's queued parts only by pausing them.
+    const video = await writeDummyVideo(tmp);
+    const make = async (name: string) =>
+      (await app.inject({ method: 'POST', url: '/projects', payload: createProjectInput(video, { name }) })).json() as Project;
+    const parent = await make('Series');
+    const part = await make('Series - Phần 01');
+    const parentJson = path.join(parent.workspaceDir, 'project.json');
+    const doc = JSON.parse(await fsp.readFile(parentJson, 'utf8')) as Record<string, unknown>;
+    doc.series = { role: 'parent', settings: { minMinutes: 15, maxMinutes: 20, recapSec: 4, autoStart: false, aiProviderId: 'none' }, state: 'parts', partIds: [part.id] };
+    await fsp.writeFile(parentJson, JSON.stringify(doc));
+    expect((await app.inject({ method: 'POST', url: `/projects/${part.id}/run` })).json()).toMatchObject({ queued: true });
+
+    const context = { pronounGuide: 'Ngộ Không xưng "lão Tôn"', bannedWords: [' tôi ', 'Tôi', 'bạn'], allowedPhrases: ['bạn bè'] };
+    const res = await app.inject({ method: 'PUT', url: `/projects/${parent.id}/translation-context?applyToParts=true`, payload: { context } });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { context: Record<string, unknown>; parts: unknown[] };
+    // Kept tidy: trimmed, one "tôi".
+    expect(body.context).toMatchObject({ bannedWords: ['tôi', 'bạn'], allowedPhrases: ['bạn bè'] });
+    expect(body.parts).toEqual([{ projectId: part.id, index: 1, ok: true, queued: true }]);
+    const partSheet = (await app.inject({ method: 'GET', url: `/projects/${part.id}/translation-context` })).json() as { context: Record<string, unknown> };
+    expect(partSheet.context).toEqual(body.context);
+    // Still waiting its turn.
+    expect(orchestrator.workOn(part.id)).toBe('queued');
+
+    // The same sheet again: the part says it already had it.
+    const again = await app.inject({ method: 'PUT', url: `/projects/${parent.id}/translation-context?applyToParts=true`, payload: { context } });
+    expect((again.json() as { parts: unknown[] }).parts).toEqual([{ projectId: part.id, index: 1, ok: true, queued: true, unchanged: true }]);
+    await orchestrator.cancelJob(part.id);
+  });
 });

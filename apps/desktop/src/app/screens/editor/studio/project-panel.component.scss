@@ -26,7 +26,10 @@
   }
 }
 
+/* Spaced by CSS: Angular drops the space between two elements, which
+   printed "Saved at:C:\…". */
 .result-card .label {
+  margin-right: 0.35em;
   font-weight: 650;
   color: var(--vd-text-muted);
 }

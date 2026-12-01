@@ -1,5 +1,5 @@
 <section class="page stack">
-  <div class="row row-between">
+  <div class="page-head">
     <div>
       <h1>{{ 'export.title' | translate }}</h1>
       <p class="muted">
@@ -36,121 +36,128 @@
     </div>
   }
 
-  <!-- Output summary -->
-  <div class="card stack">
-    <h2>{{ 'export.final-video' | translate }}</h2>
-    @if (project()) {
-      @if (videoMade()) {
-        @if (previewUrl(); as url) {
-          @if (!previewFailed()) {
-            <video
-              class="video-preview"
-              controls
-              preload="metadata"
-              [src]="url"
-              (error)="onPreviewFailed(url)"
-            ></video>
+  <!-- The video on the left of a wide window, what to change on the right. -->
+  <div class="page-columns export-columns">
+    <div class="page-column">
+      <!-- Output summary -->
+      <div class="card stack">
+        <h2>{{ 'export.final-video' | translate }}</h2>
+        @if (project()) {
+          @if (videoMade()) {
+            @if (previewUrl(); as url) {
+              @if (!previewFailed()) {
+                <video
+                  class="video-preview"
+                  controls
+                  preload="metadata"
+                  [src]="url"
+                  (error)="onPreviewFailed(url)"
+                ></video>
+              } @else {
+                <!-- Made, but the in-app player cannot play it (or it was moved or deleted since). -->
+                <p class="soft-note" role="status">{{ 'export.preview-unavailable' | translate }}</p>
+              }
+            }
+            <p class="file-line">
+              <span class="label">{{ 'export.output-label' | translate }}</span> <span class="mono">{{ outputPath() }}</span>
+            </p>
+            <div>
+              <button type="button" class="btn btn-primary" (click)="play()" [disabled]="opening()">
+                {{ 'export.play' | translate }}
+              </button>
+            </div>
           } @else {
-            <!-- Made, but the in-app player cannot play it (or it was moved or deleted since). -->
-            <p class="soft-note" role="status">{{ 'export.preview-unavailable' | translate }}</p>
+            <div class="soft-note stack-sm" role="status">
+              <strong>{{ 'export.not-made-title' | translate }}</strong>
+              <p class="muted">{{ 'export.not-made-body' | translate }}</p>
+              <div>
+                <a class="btn btn-sm" [routerLink]="['/project', id(), 'processing']">{{ 'export.see-progress' | translate }}</a>
+              </div>
+            </div>
           }
+        } @else if (!loadFailed()) {
+          <p class="muted">{{ 'common.loading' | translate }}</p>
         }
-        <p class="file-line">
-          <span class="label">{{ 'export.output-label' | translate }}</span> <span class="mono">{{ outputPath() }}</span>
-        </p>
-        <div>
-          <button type="button" class="btn btn-primary" (click)="play()" [disabled]="opening()">
-            {{ 'export.play' | translate }}
-          </button>
-        </div>
-      } @else {
-        <div class="soft-note stack-sm" role="status">
-          <strong>{{ 'export.not-made-title' | translate }}</strong>
-          <p class="muted">{{ 'export.not-made-body' | translate }}</p>
-          <div>
-            <a class="btn btn-sm" [routerLink]="['/project', id(), 'processing']">{{ 'export.see-progress' | translate }}</a>
-          </div>
+      </div>
+    </div>
+
+    <div class="page-column">
+      <!-- Where the finished files go; changing it moves the ones already made. -->
+      @if (project(); as proj) {
+        <div class="card stack">
+          <h2>{{ 'output-folder.title' | translate }}</h2>
+          <vd-output-folder
+            [project]="proj"
+            [locked]="rendering() || proj.status === 'running' || proj.status === 'queued'"
+            (changed)="onOutputFolderChanged($event)"
+          />
         </div>
       }
-    } @else if (!loadFailed()) {
-      <p class="muted">{{ 'common.loading' | translate }}</p>
-    }
-  </div>
 
-  <!-- Where the finished files go; changing it moves the ones already made. -->
-  @if (project(); as proj) {
-    <div class="card stack">
-      <h2>{{ 'output-folder.title' | translate }}</h2>
-      <vd-output-folder
-        [project]="proj"
-        [locked]="rendering() || proj.status === 'running' || proj.status === 'queued'"
-        (changed)="onOutputFolderChanged($event)"
-      />
-    </div>
-  }
-
-  <!-- Logo & greeting: saved at once, used by Render again -->
-  @if (project(); as proj) {
-    <div class="card stack">
-      <h2>{{ 'branding.heading' | translate }}</h2>
-      <p class="muted">{{ 'branding.intro' | translate }}</p>
-      <vd-branding-form
-        [value]="proj.settings.branding"
-        [assets]="brandAssets()"
-        [disabled]="savingBranding() || rendering() || proj.status === 'running' || proj.status === 'queued'"
-        (changed)="onBrandingChanged($event)"
-      />
-    </div>
-  }
-
-  <!-- Re-render with a different subtitle mode -->
-  <div class="card stack">
-    <h2>{{ 'export.rerender-heading' | translate }}</h2>
-    <p class="muted">
-      {{ 'export.rerender-intro' | translate }}
-    </p>
-
-    <div class="field">
-      <label for="exportMode">{{ 'export.subtitle-mode' | translate }}</label>
-      <select
-        id="exportMode"
-        name="exportMode"
-        [ngModel]="chosenMode()"
-        (ngModelChange)="setMode($event)"
-      >
-        @for (mode of subtitleModes; track mode) {
-          <option [value]="mode">{{ subtitleLabels[mode] | translate }}</option>
-        }
-      </select>
-    </div>
-
-    <div class="row">
-      <button
-        type="button"
-        class="btn btn-primary"
-        (click)="rerender()"
-        [disabled]="rendering() || busy() !== null || !project()"
-      >
-        {{ (rendering() ? 'export.rendering' : 'export.rerender') | translate }}
-      </button>
-      <vd-busy-indicator
-        [active]="rendering()"
-        [label]="'export.rendering-label' | translate"
-      />
-    </div>
-
-    <!-- A dub runs or waits: Render again is off until it stops, and the
-         pause that frees it is right here. -->
-    @if (busy(); as state) {
-      <div class="busy-note stack-sm" role="status">
-        <p>{{ (state === 'running' ? 'export.busy-running' : 'export.busy-queued') | translate }}</p>
-        <div class="row">
-          <button type="button" class="btn btn-sm" (click)="pauseDub()" [disabled]="pausing()">
-            {{ (pausing() ? 'export.pausing' : state === 'running' ? 'export.pause-dub' : 'export.leave-queue') | translate }}
-          </button>
-          <a class="btn btn-sm btn-ghost" [routerLink]="['/project', id(), 'processing']">{{ 'export.see-progress' | translate }}</a>
+      <!-- Logo & greeting: saved at once, used by Render again -->
+      @if (project(); as proj) {
+        <div class="card stack">
+          <h2>{{ 'branding.heading' | translate }}</h2>
+          <p class="muted">{{ 'branding.intro' | translate }}</p>
+          <vd-branding-form
+            [value]="proj.settings.branding"
+            [assets]="brandAssets()"
+            [disabled]="savingBranding() || rendering() || proj.status === 'running' || proj.status === 'queued'"
+            (changed)="onBrandingChanged($event)"
+          />
         </div>
+      }
+
+      <!-- Re-render with a different subtitle mode -->
+      <div class="card stack">
+        <h2>{{ 'export.rerender-heading' | translate }}</h2>
+        <p class="muted">
+          {{ 'export.rerender-intro' | translate }}
+        </p>
+
+        <div class="field">
+          <label for="exportMode">{{ 'export.subtitle-mode' | translate }}</label>
+          <select
+            id="exportMode"
+            name="exportMode"
+            [ngModel]="chosenMode()"
+            (ngModelChange)="setMode($event)"
+          >
+            @for (mode of subtitleModes; track mode) {
+              <option [value]="mode">{{ subtitleLabels[mode] | translate }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="row">
+          <button
+            type="button"
+            class="btn btn-primary"
+            (click)="rerender()"
+            [disabled]="rendering() || busy() !== null || !project()"
+          >
+            {{ (rendering() ? 'export.rendering' : 'export.rerender') | translate }}
+          </button>
+          <vd-busy-indicator
+            [active]="rendering()"
+            [label]="'export.rendering-label' | translate"
+          />
+        </div>
+
+        <!-- A dub runs or waits: Render again is off until it stops, and the
+             pause that frees it is right here. -->
+        @if (busy(); as state) {
+          <div class="busy-note stack-sm" role="status">
+            <p>{{ (state === 'running' ? 'export.busy-running' : 'export.busy-queued') | translate }}</p>
+            <div class="row">
+              <button type="button" class="btn btn-sm" (click)="pauseDub()" [disabled]="pausing()">
+                {{ (pausing() ? 'export.pausing' : state === 'running' ? 'export.pause-dub' : 'export.leave-queue') | translate }}
+              </button>
+              <a class="btn btn-sm btn-ghost" [routerLink]="['/project', id(), 'processing']">{{ 'export.see-progress' | translate }}</a>
+            </div>
+          </div>
+        }
       </div>
-    }
+    </div>
   </div>
 </section>

@@ -12,11 +12,11 @@
  * transcript line under them were the speech the loop check had lost
  * (2026-11-25). Pure helpers, plus one streaming ffmpeg pass.
  */
-import { spawn } from 'node:child_process';
 import { closeSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { AppErrorException } from '@videodubber/shared';
 
 import { assertInputReadable, resolveFfmpegBinary, type RunOptions } from './exec.js';
+import { spawnOffLoop } from './offLoopSpawn.js';
 import { probeVideoGeometry } from './probe.js';
 
 /** Frames read per second. */
@@ -279,7 +279,7 @@ function streamFrames(
       reject(new AppErrorException('CANCELLED', `${what} was cancelled before it started.`));
       return;
     }
-    const child = spawn(resolveFfmpegBinary(), args, { shell: false, windowsHide: true });
+    const child = spawnOffLoop(resolveFfmpegBinary(), args);
     let pending: Buffer = Buffer.alloc(0);
     let stderr = '';
     let settled = false;
@@ -301,7 +301,7 @@ function streamFrames(
       finish(() => reject(new AppErrorException('CANCELLED', `${what} was cancelled.`)));
     };
     run.signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       pending = pending.length > 0 ? Buffer.concat([pending, chunk]) : chunk;
       let at = 0;
       try {
@@ -324,7 +324,7 @@ function streamFrames(
         }
       }
     });
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       if (stderr.length < 4000) stderr += chunk.toString('utf8');
     });
     child.on('error', (err: NodeJS.ErrnoException) =>

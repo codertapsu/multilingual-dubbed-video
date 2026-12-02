@@ -15,9 +15,9 @@
  * Like every media call: argv array (never a shell string), windowsHide (no
  * console window flashing on Windows), abortable, time-bounded.
  */
-import { spawn } from 'node:child_process';
 import { AppErrorException } from '@videodubber/shared';
 import { assertInputReadable, resolveFfmpegBinary } from './exec.js';
+import { spawnOffLoop } from './offLoopSpawn.js';
 
 /** Default resolution: 100 peaks per second = one per 10 ms. */
 export const DEFAULT_PEAKS_PER_SECOND = 100;
@@ -138,7 +138,7 @@ export function computeWaveformPeaks(input: string, opts: WaveformOptions = {}):
       reject(new AppErrorException('CANCELLED', 'Waveform cancelled before it started.'));
       return;
     }
-    const child = spawn(resolveFfmpegBinary(), buildWaveformArgs(input), { shell: false, windowsHide: true });
+    const child = spawnOffLoop(resolveFfmpegBinary(), buildWaveformArgs(input));
     const acc = new PeakAccumulator(samplesPerPeak);
     let stderr = '';
     let settled = false;
@@ -159,8 +159,8 @@ export function computeWaveformPeaks(input: string, opts: WaveformOptions = {}):
     };
     opts.signal?.addEventListener('abort', onAbort, { once: true });
 
-    child.stdout.on('data', (chunk: Buffer) => acc.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => acc.push(chunk));
+    child.stderr?.on('data', (chunk: Buffer) => {
       if (stderr.length < 4000) stderr += chunk.toString('utf8');
     });
     child.on('error', (err: NodeJS.ErrnoException) =>

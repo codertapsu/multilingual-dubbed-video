@@ -154,6 +154,13 @@ export interface TranslationReportDoc {
       flagged: { id: string; flags: string[] }[];
       errors?: string[];
     };
+    /** The second try before voicing (refine step): the lines still failing then, what it fixed, what is left. */
+    beforeVoicing?: {
+      checked: number;
+      repaired: { id: string; before: string; after: string }[];
+      flagged: { id: string; flags: string[] }[];
+      errors?: string[];
+    };
     autoFit?: {
       units: number;
       changes: { id: string; before: string; after: string }[];
@@ -180,12 +187,13 @@ function capped<T>(items: readonly T[], n: number, line: (item: T) => string): s
 
 /**
  * The app's own translation passes, as a reviewer reads them: was a character
- * sheet built, which lines failed the checks, what the review and auto-fit
- * changed or were refused. Pure.
+ * sheet built, which lines failed the checks, what the review, the second try
+ * before voicing and auto-fit changed or were refused, in the pipeline's
+ * order. Pure.
  */
 export function renderTranslationReport(doc: TranslationReportDoc): string {
   const lines: string[] = [];
-  const { characterSheet: sheet, quality, autoFit } = doc.translation;
+  const { characterSheet: sheet, quality, beforeVoicing, autoFit } = doc.translation;
   if (sheet) {
     const by = sheet.engine ? ` with "${sheet.engine}"` : '';
     if (sheet.status === 'failed') {
@@ -201,8 +209,15 @@ export function renderTranslationReport(doc: TranslationReportDoc): string {
     }
   }
   if (quality) {
+    // Once the second try before voicing has run, the translation's own count
+    // is not the last word: the review and that try fix lines it flagged. Tây
+    // Du Ký part 7 read "5 still flagged" here with none left in the lines
+    // voiced (2026-12-02), the try itself never shown.
     lines.push(
-      `Line checks (${quality.checked} lines): ${quality.repaired.length} repaired, ${quality.flagged.length} still flagged.`,
+      beforeVoicing
+        ? `Line checks after translation (${quality.checked} lines): ${quality.repaired.length} repaired, ` +
+            `${quality.flagged.length} flagged (what is left of them: "Before voicing" below).`
+        : `Line checks (${quality.checked} lines): ${quality.repaired.length} repaired, ${quality.flagged.length} still flagged.`,
     );
     lines.push(...capped(quality.flagged, 20, (f) => `  flagged ${f.id}: ${f.flags.join(', ')}`));
     lines.push(...capped(quality.repaired, 10, (r) => `  repaired ${r.id}: "${r.before}" -> "${r.after}"`));
@@ -220,6 +235,15 @@ export function renderTranslationReport(doc: TranslationReportDoc): string {
     );
     lines.push(...capped(changes, 10, (c) => `  changed ${c.id}: "${c.before}" -> "${c.after}"`));
     lines.push(...capped(rejected, 10, (r) => `  refused ${r.id}: ${r.reason}`));
+  }
+  if (beforeVoicing) {
+    lines.push(
+      `Before voicing (${beforeVoicing.checked} line(s) still failing the checks): ${beforeVoicing.repaired.length} repaired, ` +
+        `${beforeVoicing.flagged.length} still flagged.`,
+    );
+    lines.push(...capped(beforeVoicing.flagged, 20, (f) => `  flagged ${f.id}: ${f.flags.join(', ')}`));
+    lines.push(...capped(beforeVoicing.repaired, 10, (r) => `  repaired ${r.id}: "${r.before}" -> "${r.after}"`));
+    if (beforeVoicing.errors?.length) lines.push(`  model errors: ${beforeVoicing.errors.slice(0, 3).join('; ')}`);
   }
   if (autoFit) {
     lines.push(

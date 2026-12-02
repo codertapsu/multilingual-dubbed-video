@@ -2780,6 +2780,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
       description:
         "How the app's own passes treated the translation: whether the character sheet was built (and why not), " +
         'which lines failed the checks (repaired, or still flagged), what the review model changed or was refused, ' +
+        'what the second try before voicing fixed and left (the last word on which lines still fail), ' +
         'and which lines auto-fit shortened. Read it to find the lines worth your attention before set_translations.',
       inputSchema: z.object({ projectId: z.string() }),
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },

@@ -368,6 +368,11 @@ projects live on a 2.5" hard disk, and a synchronous call there holds every requ
   output that held the backend 4.9 s, with two downloads and a render writing and 7 % of memory
   free. A write now only queues. One writer writes every log, one file operation at a time, and
   the queue a slow disk leaves is capped. `logExit.ts` writes what is left at `exit`, synchronously.
+- Starting a process is synchronous on Windows (libuv calls CreateProcessW on the loop), and
+  Defender scans the executable inside that call whenever its cache no longer covers it. The
+  168 MB `ffmpeg.exe` costs 0.9 s idle; at a re-render's mix, beside two translations, it held the
+  backend 4.6 s (2026-12-02). Every ffmpeg and ffprobe starts through media-worker `spawnOffLoop`
+  (`offLoopSpawn.ts`: one worker thread, output relayed with flow control); never `spawn` them.
 
 Check many files with `assertInputsReadable` and one with `assertInputReadableAsync` (`exec.ts`).
 `atomic.ts`, `tts-timeline.ts`, `logFiles.ts` and `diagnosticsService.ts` never touch the disk

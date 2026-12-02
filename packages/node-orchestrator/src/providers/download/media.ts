@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { spawnOffLoop } from '@videodubber/media-worker';
 import { AppErrorException } from '@videodubber/shared';
 
 import { renameReplacing } from '../../fsRename.js';
@@ -229,13 +229,13 @@ async function merge(
   signal?: AbortSignal,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const proc = spawn(
+    // Off the event loop, with no console window (the orchestrator has no
+    // console of its own, so a console-subsystem child would pop a black CMD
+    // window): media-worker offLoopSpawn.ts says why.
+    const proc = spawnOffLoop(
       ffmpeg,
       ['-y', '-i', videoPath, '-i', audioPath, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-shortest', outPath],
-      // windowsHide: the orchestrator is spawned with CREATE_NO_WINDOW and so
-      // has no console of its own; a console-subsystem child without this flag
-      // pops a black CMD window in the user's face. No-op off Windows.
-      { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true },
+      { stdio: ['ignore', 'ignore', 'pipe'] },
     );
     const onAbort = (): void => {
       proc.kill('SIGKILL');
@@ -283,12 +283,12 @@ async function merge(
  */
 async function verifyPlayable(ffprobePath: string, filePath: string, expectAudio: boolean): Promise<void> {
   const probe = await new Promise<{ code: number | null; out: string }>((resolve) => {
-    const proc = spawn(
+    // Off the event loop, like merge() above.
+    const proc = spawnOffLoop(
       ffprobePath,
       ['-v', 'error', '-show_entries', 'stream=codec_type', '-show_entries', 'format=duration',
        '-of', 'default=noprint_wrappers=1', filePath],
-      // windowsHide: see merge() above.
-      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+      { stdio: ['ignore', 'pipe', 'ignore'] },
     );
     let out = '';
     proc.stdout?.on('data', (d: Buffer) => {

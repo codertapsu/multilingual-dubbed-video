@@ -150,6 +150,14 @@ export {
 export { partialPathFor, writeAtomically } from './atomic.js';
 
 export {
+  spawnOffLoop,
+  type OffLoopSpawnOptions,
+  type SpawnedChild,
+  type SpawnedOutput,
+  type StdioMode,
+} from './offLoopSpawn.js';
+
+export {
   computeWaveformPeaks,
   buildWaveformArgs,
   PeakAccumulator,

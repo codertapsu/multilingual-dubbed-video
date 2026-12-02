@@ -3,14 +3,16 @@
  *
  * Hard rules enforced here:
  *  - We NEVER build a shell command string. Everything is spawned with an
- *    argv array (`spawn(bin, args)`), so untrusted paths/text can never be
- *    interpreted by a shell. `shell` is left at its default (false).
+ *    argv array (`spawnOffLoop(bin, args)`), so untrusted paths/text can never
+ *    be interpreted by a shell. `shell` is always false.
+ *  - Nothing is spawned on the event loop: process creation is synchronous on
+ *    Windows, and Defender's scan of the 168 MB ffmpeg.exe inside it froze the
+ *    backend 4.6 s (offLoopSpawn.ts).
  *  - Binaries are resolved from FFMPEG_PATH / FFPROBE_PATH env vars, falling
  *    back to "ffmpeg"/"ffprobe" on PATH.
  *  - ENOENT (binary not found) is surfaced as a typed AppError.
  */
 
-import { spawn } from 'node:child_process';
 import { accessSync, closeSync, constants as fsConstants, openSync, promises as fsp, readSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import {
@@ -20,6 +22,7 @@ import {
   type ErrorCode,
 } from '@videodubber/shared';
 import { mapWithConcurrency } from './concurrency.js';
+import { spawnOffLoop } from './offLoopSpawn.js';
 
 /** Callback invoked for every stderr/stdout line while a process runs. */
 export type LogCallback = (line: string) => void;
@@ -93,13 +96,13 @@ function run(
       return;
     }
 
-    // shell:false (default) — args are passed verbatim, no shell parsing.
-    // windowsHide: the orchestrator itself is spawned with CREATE_NO_WINDOW, so
-    // it has NO console; every console-subsystem child (ffmpeg/ffprobe) it
-    // spawns without this flag gets a brand-new black CMD window that steals
-    // focus — one per probe/extract/mix/render, a dozen-plus per dub. No-op off
-    // Windows.
-    const child = spawn(bin, args, { cwd: opts.cwd, shell: false, windowsHide: true });
+    // Started on the process starter's own thread, with shell:false (args are
+    // passed verbatim, no shell parsing) and windowsHide: the orchestrator
+    // itself is spawned with CREATE_NO_WINDOW, so it has NO console; every
+    // console-subsystem child (ffmpeg/ffprobe) it spawns without that flag gets
+    // a brand-new black CMD window that steals focus — one per
+    // probe/extract/mix/render, a dozen-plus per dub.
+    const child = spawnOffLoop(bin, args, { cwd: opts.cwd });
 
     let stdout = '';
     let stderr = '';

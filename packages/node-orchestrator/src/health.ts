@@ -4,11 +4,14 @@
  * Probes the three Python workers (STT / translation / TTS) over HTTP and the
  * two local binaries (ffmpeg / ffprobe) by spawning `<bin> -version`.
  *
- * Binary checks use argv arrays only (no shell). The media-worker package may
- * provide a richer `checkAvailability`, but this self-contained probe keeps the
- * orchestrator independent and testable.
+ * Binary checks use argv arrays only (no shell), started off the event loop
+ * (media-worker offLoopSpawn.ts: creating the 168 MB ffmpeg.exe's process is
+ * synchronous on Windows, and Defender's scan inside it froze the backend
+ * 4.6 s). The media-worker package may provide a richer `checkAvailability`,
+ * but this self-contained probe keeps the orchestrator independent and
+ * testable.
  */
-import { spawn } from 'node:child_process';
+import { spawnOffLoop, type SpawnedChild } from '@videodubber/media-worker';
 import type { OrchestratorConfig } from './config.js';
 import { probeWorkerHealth } from './providers/workerHttp.js';
 
@@ -37,9 +40,9 @@ export function probeBinary(binPath: string, timeoutMs = 3000): Promise<Availabi
       resolve(result);
     };
 
-    let child: ReturnType<typeof spawn>;
+    let child: SpawnedChild;
     try {
-      child = spawn(binPath, ['-version'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      child = spawnOffLoop(binPath, ['-version'], { stdio: ['ignore', 'pipe', 'ignore'] });
     } catch (err) {
       finish({ available: false, detail: err instanceof Error ? err.message : String(err) });
       return;

@@ -627,6 +627,37 @@ describe('VideoDubber MCP server', () => {
     expect(out).toContain('Auto-fit (3 over-long unit(s)): 1 line(s) shortened, 1 refused, 1 still long.');
   });
 
+  it('get_translation_report gives the second try before voicing the last word on what still fails', async () => {
+    // Tây Du Ký part 7 (2026-12-02): five lines flagged after translation, the
+    // review fixed three, the second try the other two; the report said "5
+    // still flagged" and never showed the try.
+    fake.routes.set('GET /projects/proj_1/translation-report', () => ({
+      translation: {
+        quality: {
+          checked: 1165,
+          repaired: [{ id: 'seg_0003', before: 'Chúng tôi đến đó tá túc một đêm.', after: 'Chúng ta đến đó tá túc một đêm.' }],
+          flagged: ['seg_0118', 'seg_0120', 'seg_0916', 'seg_0917', 'seg_1147'].map((id) => ({ id, flags: ['register'] })),
+        },
+        beforeVoicing: {
+          checked: 2,
+          repaired: [
+            { id: 'seg_0916', before: 'Ta đã kết giao với một người bạn ở đây.', after: 'Ta đã kết giao với một người bằng hữu ở đây.' },
+            { id: 'seg_0917', before: 'Người bạn này của ta là một tảng đá.', after: 'Người quen này của ta là một tảng đá' },
+          ],
+          flagged: [],
+        },
+      },
+      review: { reviewed: 1165, changes: [], rejected: [] },
+    }));
+    await connect();
+    const out = (await call('get_translation_report', { projectId: 'proj_1' })).text;
+    expect(out).not.toContain('still flagged.\n  flagged seg_0118');
+    expect(out).toContain('Line checks after translation (1165 lines): 1 repaired, 5 flagged (what is left of them: "Before voicing" below).');
+    expect(out).toContain('Before voicing (2 line(s) still failing the checks): 2 repaired, 0 still flagged.');
+    expect(out).toContain('repaired seg_0917: "Người bạn này của ta là một tảng đá." -> "Người quen này của ta là một tảng đá"');
+    expect(out.indexOf('Review (1165 lines)')).toBeLessThan(out.indexOf('Before voicing (2 line(s)'));
+  });
+
   it("get_queue says when another app holds the graphics card, and why a dub waits for it", async () => {
     fake.routes.set('GET /queue', () => ({
       maxProjects: 2,

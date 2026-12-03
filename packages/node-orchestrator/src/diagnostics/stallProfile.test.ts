@@ -77,7 +77,7 @@ describe('what held a stall, from a sampling profile', () => {
     }
   });
 
-  it('names the stall and not the report after it, when told where the stall ended (the real clocks agree)', async () => {
+  it('names the stall, not the report after it, when told where the stall ended (the real clocks agree within a sample)', async () => {
     const profiler = new StallProfiler({ log: () => undefined });
     await profiler.arm();
     try {
@@ -92,9 +92,14 @@ describe('what held a stall, from a sampling profile', () => {
       theStallItself();
       const endedAt = performance.now();
       theReportAfterIt();
-      const stacks = (await profiler.capture(400, endedAt))?.join(' ') ?? '';
-      expect(stacks).toContain('theStallItself');
-      expect(stacks).not.toContain('theReportAfterIt');
+      const stacks = (await profiler.capture(400, endedAt)) ?? [];
+      // Cut at the stop instead, the window would hold the report alone (600 ms of
+      // it). Real clocks may still put one sample at the boundary on the wrong
+      // side: 2 % of the report did, under a loaded check on Windows (2026-12-03).
+      expect(stacks[0]).toContain('theStallItself');
+      expect(Number.parseInt(stacks[0]!, 10)).toBeGreaterThanOrEqual(80);
+      const report = stacks.find((s) => s.includes('theReportAfterIt'));
+      expect(report === undefined ? 0 : Number.parseInt(report, 10)).toBeLessThanOrEqual(10);
     } finally {
       profiler.stop();
     }

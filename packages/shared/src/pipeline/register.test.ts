@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERIOD_DRAMA_REGISTER, REGISTER_MAX_ENTRIES, bannedWordsIn, cleanRegisterList, registerRulesOf } from './register.js';
+import { PERIOD_DRAMA_REGISTER, REGISTER_MAX_ENTRIES, bannedWordsIn, cleanRegisterList, registerHints, registerRulesOf } from './register.js';
 
 const periodDrama = registerRulesOf({
   bannedWords: [...PERIOD_DRAMA_REGISTER.banned],
@@ -52,3 +52,65 @@ describe('the words a character sheet bans (finding #14)', () => {
     expect(cleanRegisterList(many)).toHaveLength(REGISTER_MAX_ENTRIES);
   });
 });
+
+describe('a modern character among period people (finding B9)', () => {
+  // Xuyên Không Về Đại Tống: the time travellers say "tôi" and "anh" on purpose.
+  const sheet = {
+    bannedWords: [...PERIOD_DRAMA_REGISTER.banned],
+    cast: [
+      { name: 'Lâm Chiêu', speakerId: 'SPEAKER_01', register: 'modern' },
+      { name: 'Lâm Chiêu', speakerId: 'SPEAKER_07' },
+      { name: 'Chu Hậu Đức', speakerId: 'SPEAKER_02', register: 'period' },
+    ],
+  };
+  const rules = registerRulesOf(sheet);
+
+  it('exempts every speaker id of a character marked modern, and no one else', () => {
+    expect(rules?.exempt).toEqual(['SPEAKER_01', 'SPEAKER_07']);
+    expect(bannedWordsIn('Tôi định đi Tần Châu.', rules, 'SPEAKER_01')).toEqual([]);
+    expect(bannedWordsIn('Anh cứ yên tâm.', rules, 'SPEAKER_07')).toEqual([]);
+    // Chu Hậu Đức's "俺想着…" came out "Tôi định…": still a hit.
+    expect(bannedWordsIn('Tôi định để chỗ đó cho các ngươi.', rules, 'SPEAKER_02')).toEqual(['tôi']);
+    // A line nobody is known to say keeps the sheet's rule.
+    expect(bannedWordsIn('Tôi định đi.', rules)).toEqual(['tôi']);
+    expect(registerRulesOf({ ...sheet, cast: sheet.cast.map(({ register: _r, ...c }) => c) })?.exempt).toBeUndefined();
+  });
+});
+
+describe('a part of a name excuses a longer name (finding B4)', () => {
+  const rules = registerRulesOf({ bannedWords: ['anh', 'tôi'], glossary: [{ target: 'Thánh Anh Đại Vương' }], cast: [{ name: 'Tần Hồng Anh' }] });
+
+  it(`excuses "Ngưu Thánh Anh" by the glossary's "Thánh Anh Đại Vương", as the name writes it`, () => {
+    expect(bannedWordsIn('Ngưu Thánh Anh đến rồi.', rules)).toEqual([]);
+    expect(bannedWordsIn('Hồng Anh, lại đây.', rules)).toEqual([]);
+  });
+
+  it('never a pronoun beside a word of a name: lower case, or a comma between', () => {
+    expect(bannedWordsIn('Thánh, anh đi đâu vậy?', rules)).toEqual(['anh']);
+    expect(bannedWordsIn('Mặt đỏ hồng anh vẫn cười.', rules)).toEqual(['anh']);
+    expect(bannedWordsIn('Đại Vương, tôi về rồi.', rules)).toEqual(['tôi']);
+  });
+});
+
+describe('what a repair is told to say instead (findings B3/B5/B7)', () => {
+  it('gives each banned word its period forms, as the line says it', () => {
+    const hints = registerHints('Nghe anh nói vậy, tôi yên tâm rồi.', ['tôi', 'anh'], '', 'zh');
+    expect(hints).toEqual([
+      expect.stringMatching(/^"tôi" → ta, or the speaker's own humble form/),
+      expect.stringMatching(/^"anh" → huynh, ngươi/),
+    ]);
+    // "Anh ta" for 他: the third person's forms, not the "you" ones.
+    expect(registerHints('Anh ta đi rồi.', ['anh'], '他走了', 'zh')).toEqual(['"anh ta" → hắn, y', '他 → "hắn, y"']);
+  });
+
+  it(`reads the period form of the source's own words of address, longer first`, () => {
+    expect(registerHints('Tôi xin cảm tạ.', ['tôi'], '贫僧多谢施主', 'zh')).toContain('贫僧 → "bần tăng"');
+    expect(registerHints('Cậu ơi!', ['cậu'], '舅舅！', 'zh')).toContain('舅舅 → "cữu cữu"');
+    const they = registerHints('Bọn anh ta đi rồi.', ['anh'], '他们走了', 'zh');
+    expect(they).toContain('他们 → "bọn họ, bọn chúng"');
+    expect(they.some((h) => h.startsWith('他 →'))).toBe(false);
+    // Only for a Chinese source.
+    expect(registerHints('Tôi đi.', ['tôi'], '贫僧', 'ja')).toEqual([expect.stringMatching(/^"tôi"/)]);
+  });
+});
+

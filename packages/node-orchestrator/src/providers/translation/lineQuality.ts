@@ -14,7 +14,7 @@
  * Pure and dependency-free: no orchestrator imports (viNames.ts is a leaf),
  * so the translation modules can all depend on it without a cycle.
  */
-import { bannedWordsIn, type RegisterRules, type TranscriptSegment } from '@videodubber/shared';
+import { bannedWordsIn, registerHints, type RegisterRules, type TranscriptSegment } from '@videodubber/shared';
 import { misreadNames, viEstablishedNamesCases } from './viNames.js';
 
 /** One failed check (persisted on the segment as `qualityFlags`). */
@@ -27,6 +27,8 @@ export interface LineCheckContext {
   targetLanguage: string;
   /** The character sheet's banned words and allowed phrases (registerRulesOf): absent, nothing is banned. */
   register?: RegisterRules;
+  /** Who says the line: a speaker of the cast marked modern is never flagged for a banned word (finding B9). */
+  speakerId?: string;
 }
 
 /** Case/punctuation/width-insensitive comparison key for echo detection. */
@@ -379,7 +381,7 @@ export function wordsAtFault(text: string, ctx: LineCheckContext, flags: readonl
       if (!UNIT_BEFORE_SLASH.test(m[1]!) && m[2]!.length > 1) out.push(m[0]);
     }
   }
-  if (flags.includes('register')) out.push(...bannedWordsIn(line, ctx.register));
+  if (flags.includes('register')) out.push(...bannedWordsIn(line, ctx.register, ctx.speakerId));
   return [...new Set(out.filter((w) => w.length > 0))];
 }
 
@@ -459,7 +461,7 @@ export function checkDubLine(text: string | undefined, ctx: LineCheckContext): Q
   }
   // A word the character sheet bans for this story ("tôi" in a period drama):
   // the guide said so and 41 lines of Tây Du Ký used them anyway (finding #14).
-  if (bannedWordsIn(line, ctx.register).length > 0) flags.push('register');
+  if (bannedWordsIn(line, ctx.register, ctx.speakerId).length > 0) flags.push('register');
   if (hasAlternatives(line)) flags.push('alternatives');
   return flags;
 }
@@ -500,8 +502,26 @@ export function pickBestCandidate(candidates: readonly LineCandidate[]): LineCan
   return best;
 }
 
-/** Plain-language description of what is wrong, for a repair prompt. `register`: the sheet's rules, to name the banned words. */
-export function describeFlags(flags: readonly QualityFlag[], targetLanguage: string, register?: RegisterRules): string {
+/** The line a register description is about: the banned words it uses and its source, for the period forms to suggest. */
+export interface RegisterDetail {
+  text: string;
+  sourceText: string;
+  sourceLanguage: string;
+  /** The banned words the line uses (bannedWordsIn). */
+  found: readonly string[];
+}
+
+/**
+ * Plain-language description of what is wrong, for a repair prompt.
+ * `register`: the sheet's rules, to name the banned words; `detail`: the
+ * line's own banned words, named with their period forms (registerHints).
+ */
+export function describeFlags(
+  flags: readonly QualityFlag[],
+  targetLanguage: string,
+  register?: RegisterRules,
+  detail?: RegisterDetail,
+): string {
   const vi = baseLanguage(targetLanguage) === 'vi';
   const parts = flags.map((f) => {
     switch (f) {
@@ -524,6 +544,13 @@ export function describeFlags(flags: readonly QualityFlag[], targetLanguage: str
       case 'alternatives':
         return 'it offers alternatives with "/" — choose exactly ONE form; the line is spoken aloud';
       case 'register': {
+        if (vi && detail && detail.found.length > 0) {
+          const hints = registerHints(detail.text, detail.found, detail.sourceText, detail.sourceLanguage);
+          const named = detail.found.map((w) => `"${w}"`).join(', ');
+          return hints.length > 0
+            ? `it uses ${named}, which the character sheet rules out for this story — use these instead, as the sheet's pronoun guide has them for these people: ${hints.join('; ')}`
+            : `it uses ${named}, which the character sheet rules out for this story — say it with the forms of address of the sheet's pronoun guide instead (in a period drama: ta, ngươi, huynh, đệ, muội, tỷ, bần tăng…)`;
+        }
         const banned = register?.banned.length ? ` (${register.banned.map((w) => `"${w}"`).join(', ')})` : '';
         return vi
           ? `it uses a word the character sheet rules out for this story${banned} — say it with the forms of address of the sheet's pronoun guide instead (in a period drama: ta, ngươi, huynh, đệ, muội, tỷ, bần tăng…)`

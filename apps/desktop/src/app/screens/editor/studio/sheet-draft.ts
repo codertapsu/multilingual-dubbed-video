@@ -3,7 +3,8 @@
  *
  * The draft keeps what the form does not show, so a Save never drops it: the
  * speaker each cast entry is (`speakerId`, which casting and the forms of
- * address read) and the speech-to-text corrections an agent wrote. The form
+ * address read) and the speech-to-text corrections an agent wrote. A cast
+ * entry's `register` is edited: "Modern speech" (finding B9). The form
  * used to rebuild the sheet from its own fields only, and a Save quietly
  * erased both.
  */
@@ -15,7 +16,7 @@ import type { TranslationDocContext } from '../../../core/models';
 export interface CtxDraft {
   synopsis: string;
   pronounGuide: string;
-  cast: { name: string; role: string; speakerId?: string }[];
+  cast: { name: string; role: string; speakerId?: string; register?: 'modern' | 'period' }[];
   glossary: { source: string; target: string }[];
   /** The words the dub must not use, as typed: comma-separated (finding #14). */
   bannedWords: string;
@@ -61,7 +62,12 @@ export function toCtxDraft(ctx: TranslationDocContext): CtxDraft {
   return {
     synopsis: ctx.synopsis ?? '',
     pronounGuide: ctx.pronounGuide ?? '',
-    cast: (ctx.cast ?? []).map((c) => ({ name: c.name, role: c.role ?? '', ...(c.speakerId ? { speakerId: c.speakerId } : {}) })),
+    cast: (ctx.cast ?? []).map((c) => ({
+      name: c.name,
+      role: c.role ?? '',
+      ...(c.speakerId ? { speakerId: c.speakerId } : {}),
+      ...(c.register ? { register: c.register } : {}),
+    })),
     glossary: (ctx.glossary ?? []).map((g) => ({ source: g.source, target: g.target })),
     bannedWords: joinList(ctx.bannedWords),
     allowedPhrases: joinList(ctx.allowedPhrases),

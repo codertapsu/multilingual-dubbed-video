@@ -349,6 +349,21 @@ describe('context header + rolling pairs', () => {
     expect(buildContextHeader({ analysis: { allowedPhrases: ['anh hùng'] } })).toBe('');
   });
 
+  it('names the cast who speak modern Vietnamese, and lets them use the banned words (B9)', () => {
+    const header = buildContextHeader({
+      analysis: {
+        cast: [
+          { name: 'Lâm Chiêu', speakerId: 'SPEAKER_01', register: 'modern' },
+          { name: 'Lâm Chiêu', speakerId: 'SPEAKER_07', register: 'modern' },
+          { name: 'Chu Hậu Đức', speakerId: 'SPEAKER_02', register: 'period' },
+        ],
+        bannedWords: ['tôi'],
+      },
+    });
+    expect(header).toContain('Lâm Chiêu = SPEAKER_01 [speaks modern Vietnamese]; Lâm Chiêu = SPEAKER_07 [speaks modern Vietnamese]; Chu Hậu Đức = SPEAKER_02');
+    expect(header).toContain('rules them out, except in the lines of Lâm Chiêu, who speak modern Vietnamese: "tôi"');
+  });
+
   it('collects the last N translated pairs, skipping missing ids', () => {
     const batch = Array.from({ length: 8 }, (_, i) => seg(`seg_${i}`, i * 1000, i * 1000 + 900, `src ${i}`));
     const byId = new Map(batch.slice(0, 7).map((s) => [s.id, `tgt ${s.id}`]));

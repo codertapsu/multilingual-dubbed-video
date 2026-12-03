@@ -389,7 +389,16 @@ export {
   voiceForLine,
 } from './pipeline/speakers.js';
 export type { LineVoiceSettings, SpeakerSummary } from './pipeline/speakers.js';
-export { PERIOD_DRAMA_REGISTER, REGISTER_MAX_ENTRIES, bannedWordsIn, cleanRegisterList, registerRulesOf } from './pipeline/register.js';
+export {
+  PERIOD_DRAMA_REGISTER,
+  PERIOD_FORMS,
+  REGISTER_MAX_ENTRIES,
+  ZH_PERIOD_TERMS,
+  bannedWordsIn,
+  cleanRegisterList,
+  registerHints,
+  registerRulesOf,
+} from './pipeline/register.js';
 export type { RegisterRules } from './pipeline/register.js';
 export { subtitleCheckOn } from './pipeline/subtitleCheck.js';
 export { LINE_FLAG_WORDS, OVERRUN_REPORT_MS, isFlaggedLine, lineIssueCounts, lineIssuesFrom, warningDismissed } from './pipeline/lineIssues.js';

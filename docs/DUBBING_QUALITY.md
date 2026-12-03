@@ -75,7 +75,14 @@ Module: `packages/node-orchestrator/src/providers/translation/translationContext
   goes through the same repairs as a pinyin name. Words, not letters ("anh"
   never matches in "thanh"); the allowed phrases, the cast's names and the
   glossary's renderings excuse the words inside them ("anh minh", 英明, was a
-  false hit of a plain search). The editor offers the period drama's list.
+  false hit of a plain search), and so does a part of a name as the name
+  writes it ("Ngưu Thánh Anh" by "Thánh Anh Đại Vương"). The editor offers the
+  period drama's list. A character marked **Modern speech** in the cast
+  (`register: 'modern'`) is exempt: a time traveller among period people says
+  "tôi" and "anh" on purpose (Xuyên Không Về Đại Tống, 70 such lines in two
+  parts before this). A repair is told the line's own banned words with their
+  period forms ("tôi" → ta, "anh ta" → hắn, 舅舅 → cữu cữu), and a line that
+  still keeps one gets a last try, told to change only those words.
 - **Fully-offline context-aware tiers** (both need a llama.cpp runtime pack +
   a `chat-gemma3-*` or `chat-gemma4-*` model pack — Gemma INSTRUCT, ungated
   ggml-org GGUFs, sha256-pinned; the largest installed wins (Gemma 4 packs are

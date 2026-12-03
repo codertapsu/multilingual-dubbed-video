@@ -87,7 +87,9 @@ describe('a word the character sheet bans (finding #14)', () => {
     const out = await checkAndRepairLines({ ...zhVi, segments, documentContext: sheet }, engine);
     // Only the two lines that use a banned word went to the model.
     expect(engine.prompts.map((p) => p.match(/^seg_\d{4}/m)?.[0])).toEqual(['seg_0001', 'seg_0002']);
-    expect(engine.prompts[0]).toContain('rules out for this story ("tôi", "bạn")');
+    // The line's own word, with its period forms and the source's 贫僧 (B3).
+    expect(engine.prompts[0]).toContain('it uses "tôi", which the character sheet rules out for this story');
+    expect(engine.prompts[0]).toContain('贫僧 → "bần tăng"');
     expect(out.segments.map((s) => s.translatedText)).toEqual(['Bần tăng đây, đạo trưởng.', 'Ý bạn là gì?', 'Bạn bè của ta.']);
     expect(out.segments[0]!.qualityFlags).toBeUndefined();
     expect(out.segments[1]!.qualityFlags).toEqual(['register']);
@@ -152,6 +154,40 @@ describe('a word the character sheet bans (finding #14)', () => {
       { ...zhVi, register: { banned: ['bạn'], allowed: [] } },
     );
     expect(out.segments[0]!.qualityFlags).toEqual(['register']);
+  });
+
+  it('never flags nor repairs the lines of a character marked modern (Xuyên Không Về Đại Tống, B9)', async () => {
+    const xk = {
+      ...sheet,
+      cast: [
+        { name: 'Lâm Chiêu', speakerId: 'SPEAKER_01', register: 'modern' as const },
+        { name: 'Chu Hậu Đức', speakerId: 'SPEAKER_02' },
+      ],
+    };
+    const segments = [
+      { ...line('seg_0001', '我先走了', 'Tôi đi trước đây.', 0, 2000), speakerId: 'SPEAKER_01' },
+      { ...line('seg_0002', '俺想着便先把那处拨给你们', 'Tôi định giao chỗ đó cho các ngươi.', 2000, 4000), speakerId: 'SPEAKER_02' },
+    ];
+    expect(linesFailingChecks(segments, { ...zhVi, register: { banned: ['tôi'], allowed: [], exempt: ['SPEAKER_01'] } }).map((s) => s.id)).toEqual([
+      'seg_0002',
+    ]);
+    const engine = chat(() => 'Ta định giao chỗ đó cho các ngươi.');
+    const out = await checkAndRepairLines({ ...zhVi, segments, documentContext: xk }, engine);
+    expect(engine.prompts.map((p) => p.match(/^seg_\d{4}/m)?.[0])).toEqual(['seg_0002']);
+    expect(engine.prompts[0]).toContain('俺 → "ta"');
+    expect(out.segments.map((s) => s.translatedText)).toEqual(['Tôi đi trước đây.', 'Ta định giao chỗ đó cho các ngươi.']);
+    expect(out.segments.map((s) => s.qualityFlags)).toEqual([undefined, undefined]);
+  });
+
+  it('a last try before voicing changes only the banned words, told their period forms (Tây Du Ký, B3/B5/B7)', async () => {
+    const lines = [line('seg_0001', '那就休怪我了', 'Vậy thì đừng trách tôi nhé.')];
+    // Both free rewrites keep "tôi", as the model did; told to change only that word, it does.
+    const engine = chat((_id, prompt) => (prompt.includes('change ONLY those words') ? 'Vậy thì đừng trách ta nhé.' : 'Thế thì đừng trách tôi nhé.'));
+    const out = await retryFailingLines({ ...zhVi, segments: lines, documentContext: sheet }, engine);
+    expect(engine.prompts).toHaveLength(3);
+    expect(engine.prompts[2]).toContain('"tôi" → ta');
+    expect(out.repaired).toEqual([{ id: 'seg_0001', before: 'Vậy thì đừng trách tôi nhé.', after: 'Vậy thì đừng trách ta nhé.' }]);
+    expect(out.flagged).toEqual([]);
   });
 });
 

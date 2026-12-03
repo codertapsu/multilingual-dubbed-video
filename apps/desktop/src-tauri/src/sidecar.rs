@@ -590,10 +590,11 @@ fn spawn_one(app: &AppHandle, name: &str, env: &[(&str, String)]) {
 
     match sidecar.spawn() {
         Ok((rx, child)) => {
+            let pid = child.pid();
             // The whole descendant tree joins the Windows job object, so the
             // engine-pack servers the orchestrator spawns die with the app even
             // if the app crashes. No-op on Unix (process groups cover it).
-            adopt_into_process_tree(child.pid());
+            adopt_into_process_tree(pid);
             // Drain the event receiver into `<config>/logs/<name>.log`. This used
             // to be dropped on the floor ("we don't stream worker logs to the
             // webview"), which meant a packaged build kept NO record of why the
@@ -606,6 +607,7 @@ fn spawn_one(app: &AppHandle, name: &str, env: &[(&str, String)]) {
             app.state::<SidecarManager>().track_sidecar(child);
             log_info(&format!("launched sidecar '{name}'."));
             if name == ORCHESTRATOR {
+                keep_backend_resident(pid);
                 crate::watchdog::launched(SystemTime::now());
                 emit_backend_state(app);
             }
@@ -1277,6 +1279,85 @@ fn adopt_into_process_tree(pid: u32) {
 #[cfg(not(windows))]
 fn adopt_into_process_tree(_pid: u32) {}
 
+// ===========================================================================
+// The backend's own memory stays in RAM (Windows)
+// ===========================================================================
+
+/// Windows-only: a hard minimum working set on the orchestrator.
+///
+/// WHY: on an 8 GB card TranslateGemma 27B runs partly on the processor, and
+/// llama-server then holds about 16 GB of RAM. With 5-17 % of the RAM free,
+/// Windows trimmed the backend's pages, and every page it touched again had to
+/// be paged back in: its event loop stood still 1 to 6.8 s at a time (eleven
+/// such stalls on the user's PC by 2026-12-02; a single `console.info` held it
+/// 1.6 s), and every request, the window's and the MCP clients', waited behind
+/// it. With QUOTA_LIMITS_HARDWS_MIN_ENABLE Windows never trims it below
+/// `MIN_BYTES`. The backend runs in 200-300 MB and peaked at 509 MB in two
+/// days of a production run, so that keeps all of it; it holds no page the
+/// backend does not use. The maximum stays soft
+/// (QUOTA_LIMITS_HARDWS_MAX_DISABLE): the backend still grows past it.
+///
+/// A standard user may set it without enabling a privilege: measured on
+/// Windows 11 on 2026-12-03 from a non-elevated process whose
+/// SeIncreaseWorkingSetPrivilege was present but disabled. Best-effort, like
+/// the job: a refusal is logged with its code and changes nothing else.
+#[cfg(windows)]
+mod resident {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
+    use windows_sys::Win32::System::Memory::{
+        SetProcessWorkingSetSizeEx, QUOTA_LIMITS_HARDWS_MAX_DISABLE,
+        QUOTA_LIMITS_HARDWS_MIN_ENABLE,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA};
+
+    /// What Windows may never page out of the backend.
+    pub const MIN_BYTES: usize = 512 << 20;
+    /// Soft: a guide for the memory manager, never a cap.
+    pub const MAX_BYTES: usize = 2048 << 20;
+
+    pub fn reserve(pid: u32) -> Result<(), String> {
+        // SAFETY: the handle is checked for null and closed on every path; the
+        // error code is read before CloseHandle can overwrite it.
+        unsafe {
+            let proc = OpenProcess(PROCESS_SET_QUOTA, 0, pid);
+            if proc.is_null() {
+                return Err(format!("could not open pid {pid} (error {})", GetLastError()));
+            }
+            let ok = SetProcessWorkingSetSizeEx(
+                proc,
+                MIN_BYTES,
+                MAX_BYTES,
+                QUOTA_LIMITS_HARDWS_MIN_ENABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE,
+            ) != 0;
+            let error = GetLastError();
+            CloseHandle(proc);
+            if ok {
+                Ok(())
+            } else {
+                Err(format!("Windows refused it (error {error})"))
+            }
+        }
+    }
+}
+
+/// Keep the orchestrator's memory in RAM, and say in `shell.log` whether
+/// Windows agreed. No-op elsewhere: the stalls this answers were Windows'.
+#[cfg(windows)]
+fn keep_backend_resident(pid: u32) {
+    match resident::reserve(pid) {
+        Ok(()) => log_info(&format!(
+            "the backend keeps up to {} MB of its memory in RAM.",
+            resident::MIN_BYTES >> 20
+        )),
+        Err(e) => log_info(&format!(
+            "could not keep the backend's memory in RAM: {e}. It runs as before."
+        )),
+    }
+}
+
+#[cfg(not(windows))]
+fn keep_backend_resident(_pid: u32) {}
+
 /// The backend service ports the bundled app owns. Kept in sync with the env we
 /// hand the sidecars in `spawn_bundled_sidecars` (orchestrator + 3 workers).
 const SERVICE_PORTS: [&str; 4] = ["5100", "5101", "5102", "5103"];
@@ -1661,5 +1742,28 @@ mod tests {
         std::fs::create_dir_all(res.join("python").join("not-cpython")).unwrap();
         assert_eq!(find_root_bundle(&res), None);
         let _ = std::fs::remove_dir_all(&res);
+    }
+
+    /// The call the shell makes on the orchestrator, made on this test process:
+    /// Windows takes these sizes and flags from a standard user, and the
+    /// minimum is a hard one afterwards.
+    #[cfg(windows)]
+    #[test]
+    fn windows_keeps_the_backend_reserve() {
+        use windows_sys::Win32::System::Memory::{
+            GetProcessWorkingSetSizeEx, QUOTA_LIMITS_HARDWS_MIN_ENABLE,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        resident::reserve(std::process::id()).expect("Windows refused the reserve");
+        let (mut min, mut max, mut flags) = (0usize, 0usize, 0u32);
+        // SAFETY: the pseudo handle of the current process needs no closing.
+        let ok = unsafe {
+            GetProcessWorkingSetSizeEx(GetCurrentProcess(), &mut min, &mut max, &mut flags)
+        };
+        assert_ne!(ok, 0);
+        assert_eq!(min, resident::MIN_BYTES);
+        assert_eq!(max, resident::MAX_BYTES);
+        assert_eq!(flags & QUOTA_LIMITS_HARDWS_MIN_ENABLE, QUOTA_LIMITS_HARDWS_MIN_ENABLE);
     }
 }

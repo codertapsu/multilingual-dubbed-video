@@ -115,6 +115,15 @@ describe('decideAdmissions — the light lane (mix and render only)', () => {
     expect(decideAdmissions([render('r')], [], { ...ctx(2), pressure: true }).start).toEqual(['r']);
     expect(decideAdmissions([render('r')], [runningHeavy('a')], ctx(2)).start).toEqual(['r']);
   });
+
+  it('starts a render beside a full dub under pressure when there is room for it, one at a time (TDK parts 1 and 4, B1)', () => {
+    const roomy = decideAdmissions([render('r'), render('s')], [runningHeavy('a')], { ...ctx(2), pressure: true, lightRoom: true, lightSlots: 1 });
+    expect(roomy.start).toEqual(['r']);
+    expect(roomy.held.get('s')?.reason).toBe('no-slot');
+    // No room: it waits, and says it can start before the dub ends.
+    const tight = decideAdmissions([render('r')], [runningHeavy('a')], { ...ctx(2), pressure: true, lightRoom: false });
+    expect(tight.held.get('r')).toMatchObject({ reason: 'pressure', message: expect.stringContaining('when there is room for it') });
+  });
 });
 
 describe('decideAdmissions — external heavy-lane holder (editor actions)', () => {

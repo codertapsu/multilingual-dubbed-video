@@ -109,6 +109,13 @@ export interface AdmissionContext {
    */
   pressure?: boolean;
   /**
+   * A mix or render has room now even under pressure (HealthMonitor
+   * .roomForLightRun: it leaves a tenth of memory free): it starts beside a
+   * full dub instead of waiting for it to finish, 42-47 minutes for TDK parts
+   * 1 and 4 (finding B1). One at a time: the light lane has one slot then.
+   */
+  lightRoom?: boolean;
+  /**
    * Dubs take turns on the graphics card (Preferences.concurrency.shareGpu):
    * a run needing a heavy engine is admitted beside another, as the points
    * budget allows, and waits inside its run for the card when it reaches a
@@ -175,10 +182,10 @@ export function decideAdmissions(
   for (const c of candidates) {
     // Mix and render only: its own lane, never behind the budget's reservation.
     if (c.lightOnly && !c.needsHeavyEngine) {
-      if (ctx.pressure === true && running.some((r) => !r.lightOnly)) {
+      if (ctx.pressure === true && ctx.lightRoom !== true && running.some((r) => !r.lightOnly)) {
         held.set(c.projectId, {
           reason: 'pressure',
-          message: 'Waiting: the computer is short of memory while a dub runs. The render starts when that dub finishes.',
+          message: 'Waiting: the computer is short of memory while a dub runs. The render starts when there is room for it, or when that dub finishes.',
         });
       } else if (lightRunning < (ctx.lightSlots ?? LIGHT_LANE_SLOTS)) {
         start.push(c.projectId);

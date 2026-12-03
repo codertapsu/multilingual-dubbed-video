@@ -71,8 +71,12 @@ export interface StallWatchDeps {
   cpu?: () => { user: number; system: number };
   /** Milliseconds of garbage collection between two times on the performance clock ({@link gcTracker}). */
   gcMs?: (fromMs: number, toMs: number) => number;
-  /** A stall just ended (after it is logged): the profiler takes its stacks. */
-  onStall?: (record: StallRecord) => void;
+  /**
+   * A stall just ended (after it is logged): the profiler takes its stacks.
+   * `endedAt` is when it ended on the performance clock, so the profile is cut
+   * there and not at the capture, which comes after the report's own work.
+   */
+  onStall?: (record: StallRecord, endedAt: number) => void;
   /** The performance clock (tests). */
   now?: () => number;
   /** The wall clock (tests). */
@@ -116,6 +120,8 @@ export class StallWatch {
   /** The timer's job (tests call it): the stall that just ended, if this tick came late enough. */
   check(): StallRecord | undefined {
     const now = this.now();
+    // The stall ends here, before the report's own work: "until" says so.
+    const wall = this.deps.wallNow?.() ?? new Date();
     const cpu = this.cpu();
     const heldMs = Math.round(now - this.last - (this.deps.intervalMs ?? STALL_WATCH_MS));
     const cpuMs = Math.round((cpu.user - this.lastCpu.user + cpu.system - this.lastCpu.system) / 1000);
@@ -130,7 +136,7 @@ export class StallWatch {
     }
     const gcMs = this.deps.gcMs ? Math.round(this.deps.gcMs(now - heldMs, now)) : undefined;
     const record: StallRecord = {
-      at: (this.deps.wallNow?.() ?? new Date()).toISOString(),
+      at: wall.toISOString(),
       heldMs,
       cpuMs,
       ...(gcMs !== undefined ? { gcMs } : {}),
@@ -144,7 +150,20 @@ export class StallWatch {
       `[stall] the event loop was held for ${heldMs} ms, until ${record.at}; ${cpuWords(cpuMs, heldMs)}` +
         `${gcMs !== undefined ? `, ${gcMs} ms of it collecting garbage` : ''}; during: ${during}`,
     );
-    this.deps.onStall?.(record);
+    this.deps.onStall?.(record, now);
+    // The report (what ran, the log line, the profile's stop) is the watch's own
+    // work: the next tick measures from its end. 2026-12-02 22:31, while a 27B
+    // model loaded, the report of a 2.1 s stall itself took about 3.7 s, and the
+    // next tick logged that as a stall of its own, its profile only the report.
+    const after = this.now();
+    const afterCpu = this.cpu();
+    const reportMs = Math.round(after - now);
+    const reportCpuMs = Math.round((afterCpu.user - cpu.user + afterCpu.system - cpu.system) / 1000);
+    this.last = after;
+    this.lastCpu = afterCpu;
+    if (reportMs >= (this.deps.thresholdMs ?? STALL_LOG_MS)) {
+      this.deps.log(`[stall] reporting it held the event loop ${reportMs} ms more; ${cpuWords(reportCpuMs, reportMs)}`);
+    }
     return record;
   }
 

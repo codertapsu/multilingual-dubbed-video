@@ -544,9 +544,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       }),
     gcMs: gc.msBetween,
     log: stallLog,
-    onStall: (record) => {
+    onStall: (record, endedAt) => {
       void stallProfiler
-        .capture(record.heldMs)
+        .capture(record.heldMs, endedAt)
         .then((stacks) => {
           if (!stacks?.length) return;
           stallWatch.annotate(record, stacks);

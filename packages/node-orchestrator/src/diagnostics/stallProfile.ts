@@ -44,8 +44,10 @@ function frameText(f: CpuProfile['nodes'][number]['callFrame']): string {
  * each as "share% leaf < caller < caller…". V8's own nodes ("(garbage
  * collector)", "(program)") are named as they are; "(idle)" is the loop
  * waiting, so it never counts. Empty when the window has no samples. Pure.
+ * The window ends `lateMs` before the profile does: where the stall ended,
+ * when the profile was stopped after it.
  */
-export function stallStacks(profile: CpuProfile, windowMs: number): string[] {
+export function stallStacks(profile: CpuProfile, windowMs: number, lateMs = 0): string[] {
   const samples = profile.samples ?? [];
   const deltas = profile.timeDeltas ?? [];
   if (samples.length === 0) return [];
@@ -59,12 +61,13 @@ export function stallStacks(profile: CpuProfile, windowMs: number): string[] {
     t += deltas[i] ?? 0;
     times.push(t);
   }
-  const from = profile.endTime - windowMs * 1000;
+  const to = profile.endTime - lateMs * 1000;
+  const from = to - windowMs * 1000;
   const counts = new Map<number, number>();
   let total = 0;
   for (let i = 0; i < samples.length; i++) {
     // A sample stands for the interval before its time: one at the window's start is outside it.
-    if (times[i]! <= from) continue;
+    if (times[i]! <= from || times[i]! > to) continue;
     const node = byId.get(samples[i]!);
     if (!node || node.callFrame.functionName === '(idle)') continue;
     counts.set(node.id, (counts.get(node.id) ?? 0) + 1);
@@ -140,10 +143,17 @@ export class StallProfiler {
     }
   }
 
-  /** The stacks of the stall that just ended (`heldMs`), when a profile is kept; undefined otherwise. */
-  async capture(heldMs: number): Promise<string[] | undefined> {
+  /**
+   * The stacks of the stall that just ended (`heldMs`, at `endedAt` on the
+   * performance clock), when a profile is kept; undefined otherwise. The window
+   * ends where the stall did: cut at this stop, a report slowed by paging
+   * (2026-12-02 22:31) put it on the watch's own work and missed the stall.
+   */
+  async capture(heldMs: number, endedAt?: number): Promise<string[] | undefined> {
+    // Measured just before the stop, which V8 stamps synchronously in post().
+    const lateMs = endedAt === undefined ? 0 : Math.max(0, performance.now() - endedAt);
     const profile = await this.restart();
-    return profile ? stallStacks(profile, heldMs + 100) : undefined;
+    return profile ? stallStacks(profile, heldMs + 100, lateMs) : undefined;
   }
 
   stop(): void {

@@ -37,6 +37,19 @@ describe('what held a stall, from a sampling profile', () => {
     expect(stallStacks({ ...profile([]), samples: [] }, 500)).toEqual([]);
   });
 
+  it('cuts the window where the stall ended, not at a capture that came after the report (2026-12-02 22:31)', () => {
+    // 1.5 s in readFileSync (the stall), then 1 s of the report's own work.
+    const samples = [...Array(150).fill(4), ...Array(100).fill(6)];
+    expect(stallStacks(profile(samples), 1500, 1000)).toEqual([
+      '100% readFileSync (node:fs:451) < loadSheet (server.js:42) < runStep (server.js:100)',
+    ]);
+    // Cut at the capture, the report's work hid most of the stall.
+    expect(stallStacks(profile(samples), 1500)).toEqual([
+      '67% (garbage collector)',
+      '33% readFileSync (node:fs:451) < loadSheet (server.js:42) < runStep (server.js:100)',
+    ]);
+  });
+
   it('says busy or waiting in words', () => {
     expect(cpuWords(1650, 1700)).toContain('computed for 1650 ms of it (work in JavaScript or a synchronous call)');
     expect(cpuWords(30, 1700)).toContain('only 30 ms of it (waiting');
@@ -59,6 +72,29 @@ describe('what held a stall, from a sampling profile', () => {
       const stacks = await profiler.capture(400);
       expect(stacks?.join(' ')).toContain('holdTheLoopForATest');
       expect(logs[0]).toContain('keeping a light profile');
+    } finally {
+      profiler.stop();
+    }
+  });
+
+  it('names the stall and not the report after it, when told where the stall ended (the real clocks agree)', async () => {
+    const profiler = new StallProfiler({ log: () => undefined });
+    await profiler.arm();
+    try {
+      const spin = (ms: number): number => {
+        let x = 0;
+        const until = Date.now() + ms;
+        while (Date.now() < until) x += Math.sqrt(x + 1);
+        return x;
+      };
+      const theStallItself = (): number => spin(400);
+      const theReportAfterIt = (): number => spin(600);
+      theStallItself();
+      const endedAt = performance.now();
+      theReportAfterIt();
+      const stacks = (await profiler.capture(400, endedAt))?.join(' ') ?? '';
+      expect(stacks).toContain('theStallItself');
+      expect(stacks).not.toContain('theReportAfterIt');
     } finally {
       profiler.stop();
     }

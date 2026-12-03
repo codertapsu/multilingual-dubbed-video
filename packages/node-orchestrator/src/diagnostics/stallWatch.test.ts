@@ -24,6 +24,35 @@ describe('the stall watch (five stalls of 2026-12-01 stayed unexplained)', () =>
     return { w, logs, asked, stalls, advance: (ms: number, cpuMs = 0) => ((clock += ms), (cpuUs += cpuMs * 1000)) };
   }
 
+  it('measures the next tick from the end of its report: a slow report is said once, never as another stall (2026-12-02 22:31)', () => {
+    let clock = 1000;
+    const base = Date.UTC(2026, 11, 2, 22, 31, 0);
+    const logs: string[] = [];
+    const ended: number[] = [];
+    const w = new StallWatch({
+      now: () => clock,
+      wallNow: () => new Date(base + clock),
+      cpu: () => ({ user: 0, system: 0 }),
+      // The report's own work is slow: what ran, read while memory was paged out.
+      context: () => ((clock += 3500), 'dubs proj_a audio-mix'),
+      log: (m) => logs.push(m),
+      onStall: (_record, endedAt) => ended.push(endedAt),
+    });
+    clock += STALL_WATCH_MS;
+    w.check();
+    clock += STALL_WATCH_MS + 2100;
+    const stallEnd = clock;
+    // "until" is the stall's end, before the report; the profile is cut there too.
+    expect(w.check()).toMatchObject({ heldMs: 2100, at: new Date(base + stallEnd).toISOString() });
+    expect(ended).toEqual([stallEnd]);
+    expect(logs[1]).toBe(
+      '[stall] reporting it held the event loop 3500 ms more; the backend computed for only 0 ms of it (waiting: a synchronous file call, or its memory paged out)',
+    );
+    clock += STALL_WATCH_MS;
+    expect(w.check()).toBeUndefined();
+    expect(logs).toHaveLength(2);
+  });
+
   it('says nothing while the ticks come on time, or a little late', () => {
     const { w, logs, advance } = watch();
     for (let i = 0; i < 10; i++) {

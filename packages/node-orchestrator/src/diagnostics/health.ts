@@ -109,6 +109,14 @@ export function sampleOf(
 /** When the app counts as short of breath (the download gate holds downloads then). */
 export const PRESSURE_LAG_MS = 500;
 export const PRESSURE_FREE_RAM_SHARE = 0.15;
+/** What a mix or render takes for itself: ffmpeg's encoder and the mix's buffers (a render measured 0.6 GB). */
+export const LIGHT_RUN_NEED_BYTES = 1024 ** 3;
+/**
+ * The share of memory a mix or render must leave free when it starts beside a
+ * full dub under pressure: one that left part 16's TranslateGemma 27B about
+ * 8 % slowed it to 0.4-0.8 tokens/s and failed it (2026-11-24).
+ */
+export const LIGHT_RUN_LEAVE_SHARE = 0.1;
 /** A stall worth a warning in the log. */
 export const STALL_WARN_MS = 1000;
 
@@ -186,6 +194,16 @@ export class HealthMonitor {
    * Short of breath right now: the loop's delay since the last sample, or
    * free memory. Fresh, unlike the minute-old sample.
    */
+  /**
+   * Room for a mix or render even under pressure: it can take what it needs
+   * and leave {@link LIGHT_RUN_LEAVE_SHARE} free. Without it, a render waited
+   * 42-47 minutes for the dub beside it at about 14 % free (TDK parts 1 and 4,
+   * finding B1).
+   */
+  roomForLightRun(): boolean {
+    return os.freemem() >= LIGHT_RUN_NEED_BYTES + LIGHT_RUN_LEAVE_SHARE * os.totalmem();
+  }
+
   pressure(): boolean {
     const h = this.histogram;
     const lagMs = h.count > 0 ? h.percentile(99) / 1e6 : 0;

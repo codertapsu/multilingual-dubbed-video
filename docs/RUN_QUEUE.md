@@ -118,7 +118,11 @@ series' analysis detected speakers on the processor and the card sat idle
 - **The processor's share** (`system/cpuAllocator.ts`, 2026-11-30). Mixes
   and renders (light-only runs) used to go one at a time (`LIGHT_LANE_SLOTS`).
   Now the orchestrator's `lightSlots` gives two while no engine works
-  anywhere, one otherwise or under memory pressure. Every ffmpeg run is capped
+  anywhere, one otherwise or under memory pressure. Under pressure a mix or
+  render waits for a full dub beside it to finish, unless it can take about
+  1 GB and still leave a tenth of memory free (`roomForLightRun`, finding B1:
+  TDK parts 1 and 4 waited 42-47 minutes at about 14 % free; one that left
+  8 % failed part 16's TranslateGemma 27B on 2026-11-24). Every ffmpeg run is capped
   at its share of the threads the working engines leave. Speaker detection
   runs as many parts as fit in what the engines and the ffmpeg jobs leave,
   instead of one whenever a heavy step ran anywhere. A dub's own speaker

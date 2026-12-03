@@ -723,6 +723,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<F
       bus,
       // Renders wait for a full dub beside them while the computer is short of breath.
       pressure: () => health.pressure(),
+      // ...unless there is room for one beside it (finding B1).
+      lightRoom: () => health.roomForLightRun(),
       // Two mixes or renders at once while no engine works (system/cpuAllocator.ts).
       lightSlots: () => lightSlotsNow(),
       separation,

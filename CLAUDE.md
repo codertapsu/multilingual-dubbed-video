@@ -388,6 +388,11 @@ computed; well under: it waited on a synchronous call or paging) and its garbage
 (`diagnostics/stallWatch.ts`; `get_diagnostics` lists the last ones). After a first stall a light
 V8 sampling profile is kept (`stallProfile.ts`, 100 samples/s, restarted every 5 min), and each
 later stall logs the stacks that held it: read those lines before guessing at a cause.
+Paging held it too: with TranslateGemma 27B partly on the processor and 5-17 % of the RAM free,
+Windows trimmed the backend's pages and every one it touched again was paged back in (1 to 6.8 s,
+eleven times by 2026-12-02). The shell gives the orchestrator a hard minimum working set of 512 MB,
+which holds all of it (200-300 MB, 509 MB at its peak)
+(`sidecar.rs`, `mod resident`; best-effort, said in `shell.log`).
 
 **Python must be 3.12, not ">= 3.12".** The bundled runtime is CPython 3.12.16 (`fetch-python` runs
 `uv python install 3.12`, so the patch version is whatever the pinned uv knows — bumping uv moves it;

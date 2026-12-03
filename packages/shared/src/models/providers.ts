@@ -219,8 +219,13 @@ export interface TranslationDocContext {
    * Speakers/characters inferred from (or corrected by) the user. `speakerId`
    * ties a character to a detected speaker (SPEAKER_03), so the translation
    * knows who says a line: the ids decide the Vietnamese forms of address.
+   * `register: 'modern'` marks a character who speaks today's Vietnamese in a
+   * story whose `bannedWords` rule it out for everyone else: a time traveller
+   * among Song-era people says "tôi" and "anh" on purpose (Xuyên Không Về Đại
+   * Tống, finding B9). Their lines are never flagged for a banned word.
+   * Absent or 'period', the sheet's banned words apply to them.
    */
-  cast?: { name: string; role?: string; speakerId?: string }[];
+  cast?: { name: string; role?: string; speakerId?: string; register?: 'modern' | 'period' }[];
   /**
    * What speech-to-text mishears, fixed in the source text before translating:
    * "枪人" heard where "羌人" is said. Applied to whole matches, in order.
@@ -235,7 +240,8 @@ export interface TranslationDocContext {
    * a period drama ("tôi", "bạn", "anh", "em"). The prompts are told, and a
    * line using one is flagged `register` and repaired (pipeline/register.ts;
    * Tây Du Ký kept 41 such lines past a guide that said otherwise, finding
-   * #14). Whole words, case aside.
+   * #14). Whole words, case aside. Never in the lines of a cast member marked
+   * `register: 'modern'`.
    */
   bannedWords?: string[];
   /** Phrases that hold a banned word and are fine ("anh hùng", "tôi luyện"). The cast's names and the glossary's renderings count as allowed too. */

@@ -22,6 +22,19 @@ describe('the character sheet form', () => {
     expect(saved.allowedPhrases).toEqual(['anh hùng']);
   });
 
+  it('keeps a character marked as speaking modern Vietnamese through a Save (B9)', () => {
+    const cast = [
+      { name: 'Lâm Chiêu', role: 'người xuyên không', speakerId: 'SPEAKER_01', register: 'modern' as const },
+      { name: 'Chu Hậu Đức', role: 'lý chính', speakerId: 'SPEAKER_02' },
+    ];
+    const draft = toCtxDraft({ cast });
+    expect(draft.cast[0]!.register).toBe('modern');
+    expect(ctxFromDraft(draft).cast).toEqual(cast);
+    // Unticked in the form: the mark goes.
+    draft.cast[0]!.register = undefined;
+    expect(ctxFromDraft(draft).cast![0]!.register).toBeUndefined();
+  });
+
   it('reads the lists as typed: commas, semicolons or lines, spaces tidied', () => {
     expect(splitList('tôi,  chúng   tôi ;bạn\n\n em ,')).toEqual(['tôi', 'chúng tôi', 'bạn', 'em']);
     expect(splitList('  ')).toEqual([]);

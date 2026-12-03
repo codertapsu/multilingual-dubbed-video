@@ -742,9 +742,14 @@
       <div class="ctx-field">
         <span class="label">{{ 'editor.cast' | translate }}</span>
         @for (c of ctx.cast; track $index) {
-          <div class="ctx-row">
+          <div class="ctx-row cast-row">
             <input [ngModel]="c.name" (ngModelChange)="c.name = $event; ctxChanged()" [placeholder]="'editor.cast-name-ph' | translate" />
             <input [ngModel]="c.role" (ngModelChange)="c.role = $event; ctxChanged()" [placeholder]="'editor.cast-role-ph' | translate" />
+            <!-- A time traveller among period people: the banned words never apply to them (B9). -->
+            <label class="modern" [title]="'editor.cast-modern-title' | translate">
+              <input type="checkbox" [checked]="c.register === 'modern'" (change)="c.register = $any($event.target).checked ? 'modern' : undefined; ctxChanged()" />
+              {{ 'editor.cast-modern' | translate }}
+            </label>
             <button type="button" class="btn btn-ghost btn-sm" (click)="ctxRemoveCast($index)" [title]="'editor.remove' | translate" [attr.aria-label]="'editor.remove' | translate">
               <span aria-hidden="true">✕</span>
             </button>

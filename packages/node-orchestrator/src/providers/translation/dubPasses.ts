@@ -17,7 +17,9 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
+  bannedWordsIn,
   languageSpeechRate,
+  registerHints,
   registerRulesOf,
   type RegisterRules,
   type TranscriptSegment,
@@ -35,7 +37,15 @@ import {
   type NeighbourLine,
   type RewriteItem,
 } from './contextEngine.js';
-import { checkDubLine, describeFlags, pickBestCandidate, wordsAtFault, type QualityFlag } from './lineQuality.js';
+import {
+  checkDubLine,
+  describeFlags,
+  pickBestCandidate,
+  wordsAtFault,
+  type LineCheckContext,
+  type QualityFlag,
+  type RegisterDetail,
+} from './lineQuality.js';
 import type { ReviewOutcome } from './refinement.js';
 import { speakerAddress } from './speakerAddress.js';
 import {
@@ -168,6 +178,17 @@ function neighboursOf(
   };
 }
 
+/** What a line is checked against: its source, the pass's languages and rules, and who says it (a modern speaker is never flagged for a banned word). */
+function lineCtx(s: TranscriptSegment, languages: DubLanguages): LineCheckContext {
+  return { sourceText: s.sourceText, ...languages, ...(s.speakerId ? { speakerId: s.speakerId } : {}) };
+}
+
+/** The banned words a line uses, with its source, for a repair to be told their period forms; undefined when it uses none. */
+function registerDetail(s: TranscriptSegment, text: string, languages: DubLanguages): RegisterDetail | undefined {
+  const found = bannedWordsIn(text, languages.register, s.speakerId);
+  return found.length > 0 ? { text, sourceText: s.sourceText, sourceLanguage: languages.sourceLanguage, found } : undefined;
+}
+
 /** Set or clear a segment's quality flags. */
 function withFlags(seg: TranscriptSegment, flags: readonly QualityFlag[]): TranscriptSegment {
   const { qualityFlags: _old, ...rest } = seg;
@@ -219,7 +240,7 @@ export async function checkAndRepairLines(
   const languages = passLanguages(input);
   const textOf = (s: TranscriptSegment): string => (s.translatedText ?? '').trim();
   const check = (s: TranscriptSegment, text: string): QualityFlag[] =>
-    checkDubLine(text, { sourceText: s.sourceText, ...languages });
+    checkDubLine(text, lineCtx(s, languages));
   const timed = withFitWindows(input.segments.map((s) => ({ ...s }) as TranscriptSegment & PromptSegment));
 
   const failing: number[] = [];
@@ -241,7 +262,7 @@ export async function checkAndRepairLines(
         id: s.id,
         sourceText: s.sourceText,
         currentText: textOf(s),
-        problem: describeFlags(flags, input.targetLanguage, languages.register),
+        problem: describeFlags(flags, input.targetLanguage, languages.register, registerDetail(s, textOf(s), languages)),
         ...(s.speakerId ? { speakerId: s.speakerId } : {}),
         ...(speaker ? { speaker } : {}),
         ...(budget ? { target: budget.target, max: budget.max, unit: budget.unit } : {}),
@@ -303,7 +324,7 @@ const untouchable = (s: TranscriptSegment): boolean => s.locked === true || s.so
  */
 export function linesFailingChecks(segments: readonly TranscriptSegment[], languages: DubLanguages): TranscriptSegment[] {
   return segments.filter(
-    (s) => !untouchable(s) && checkDubLine((s.translatedText ?? '').trim(), { sourceText: s.sourceText, ...languages }).length > 0,
+    (s) => !untouchable(s) && checkDubLine((s.translatedText ?? '').trim(), lineCtx(s, languages)).length > 0,
   );
 }
 
@@ -378,7 +399,7 @@ export async function retryFailingLines(
   const languages = passLanguages(input);
   const textOf = (s: TranscriptSegment): string => (s.translatedText ?? '').trim();
   const check = (s: TranscriptSegment, text: string): QualityFlag[] =>
-    checkDubLine(text, { sourceText: s.sourceText, ...languages });
+    checkDubLine(text, lineCtx(s, languages));
   const timed = withFitWindows(input.segments.map((s) => ({ ...s }) as TranscriptSegment & PromptSegment));
   const best = new Map<string, string>();
   const tried = new Map<string, string[]>();
@@ -397,7 +418,7 @@ export async function retryFailingLines(
         const text = textNow(s);
         const flags = check(s, text);
         const budget = segmentFitBudget(s, input.targetLanguage, input.perSecond);
-        const atFault = wordsAtFault(text, { sourceText: s.sourceText, ...languages }, flags);
+        const atFault = wordsAtFault(text, lineCtx(s, languages), flags);
         const names = sheetNamesIn(s.sourceText, input.documentContext);
         const earlier = (tried.get(s.id) ?? []).filter((t) => t !== text);
         const speaker = flags.includes('register') ? speakerAddress(s.speakerId, input.documentContext) : undefined;
@@ -405,7 +426,7 @@ export async function retryFailingLines(
           id: s.id,
           sourceText: s.sourceText,
           currentText: text,
-          problem: describeFlags(flags, input.targetLanguage, languages.register),
+          problem: describeFlags(flags, input.targetLanguage, languages.register, registerDetail(s, text, languages)),
           ...(atFault.length > 0 ? { atFault } : {}),
           ...(names.length > 0 ? { names } : {}),
           ...(earlier.length > 0 ? { tried: earlier } : {}),
@@ -433,6 +454,56 @@ export async function retryFailingLines(
         if (!proposal) continue;
         if (judgeRepair(item, proposal, languages).accepted) best.set(item.id, proposal);
         else tried.set(item.id, [...(tried.get(item.id) ?? []), proposal]);
+      }
+    }
+    // A last try for the check a model keeps failing, a banned word: told to
+    // keep the line and change only those words, each with its period forms.
+    // After the two tries above, Tây Du Ký still voiced 0-5 such lines a part,
+    // each fixed by hand (findings B3/B5/B7).
+    const banned = failingIndexes().flatMap((i) => {
+      const s = timed[i]!;
+      const detail = registerDetail(s, textNow(s), languages);
+      return detail ? [{ i, detail }] : [];
+    });
+    if (banned.length > 0) {
+      const items: RewriteItem[] = banned.map(({ i, detail }) => {
+        const s = timed[i]!;
+        const text = textNow(s);
+        const hints = registerHints(text, detail.found, s.sourceText, languages.sourceLanguage);
+        const budget = segmentFitBudget(s, input.targetLanguage, input.perSecond);
+        const earlier = (tried.get(s.id) ?? []).filter((t) => t !== text);
+        const speaker = speakerAddress(s.speakerId, input.documentContext);
+        const named = detail.found.map((w) => `"${w}"`).join(', ');
+        return {
+          id: s.id,
+          sourceText: s.sourceText,
+          currentText: text,
+          problem:
+            `it uses ${named}, which the character sheet rules out for this story — keep the line and its meaning as they are and change ONLY those words` +
+            (hints.length > 0 ? `: ${hints.join('; ')}` : ", to the forms of address of the sheet's pronoun guide"),
+          atFault: [...detail.found],
+          ...(earlier.length > 0 ? { tried: earlier } : {}),
+          ...(s.speakerId ? { speakerId: s.speakerId } : {}),
+          ...(speaker ? { speaker } : {}),
+          ...(budget ? { target: budget.target, max: budget.max, unit: budget.unit } : {}),
+          ...neighboursOf(timed, i, textNow),
+        };
+      });
+      const result = await requestRewrites(
+        chat,
+        {
+          kind: 'repair',
+          strict: true,
+          ...languages,
+          items,
+          ...(input.documentContext ? { documentContext: input.documentContext } : {}),
+        },
+        signal,
+      );
+      errors.push(...result.errors);
+      for (const item of items) {
+        const proposal = result.proposals.get(item.id)?.trim();
+        if (proposal && judgeRepair(item, proposal, languages).accepted) best.set(item.id, proposal);
       }
     }
   }
@@ -476,7 +547,7 @@ export function applyReviewOutcome(
     // them on a hand edit; re-checking here put them back).
     if (lockedIds.has(s.id)) return s;
     const text = reviewed.get(s.id) ?? s.translatedText ?? '';
-    return withFlags({ ...s, translatedText: text }, checkDubLine(text, { sourceText: s.sourceText, ...languages }));
+    return withFlags({ ...s, translatedText: text }, checkDubLine(text, lineCtx(s, languages)));
   });
   return { segments: merged, applied, lockedSkipped };
 }

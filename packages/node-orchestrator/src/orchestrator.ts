@@ -3043,6 +3043,8 @@ export class LocalJobOrchestrator implements JobOrchestrator {
                 ...(c.role?.trim() ? { role: c.role.trim() } : {}),
                 // Which detected speaker this character is (SPEAKER_03).
                 ...(typeof c.speakerId === 'string' && /^SPEAKER_\d+$/.test(c.speakerId.trim()) ? { speakerId: c.speakerId.trim() } : {}),
+                // Speaks today's language: the banned words never apply to them (B9).
+                ...(c.register === 'modern' || c.register === 'period' ? { register: c.register } : {}),
               })),
           }
         : {}),

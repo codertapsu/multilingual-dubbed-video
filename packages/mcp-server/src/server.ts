@@ -2799,7 +2799,7 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
     {
       title: 'Write the character sheet',
       description:
-        'Set the synopsis, cast, glossary, forms-of-address plan, banned words and/or source corrections. Given fields replace the old ones; omitted fields are kept. Map each detected speaker to its character with cast[].speakerId ("SPEAKER_03"): the speaker ids decide the forms of address in the translation. corrections fix what speech-to-text mishears before translating ({heard:"枪人", is:"羌人"}). bannedWords are words the dub must never use in this story (a period drama: "tôi", "bạn", "anh", "em"): the prompts are told, and a line using one outside allowedPhrases, the cast\'s names and the glossary is flagged NEEDS FIX (register) and repaired before voicing. Does not re-translate by itself: redo from the translation step (start_dubbing fromStep="translation"), or from "refine" to only check and repair the lines already translated against new bannedWords. On a series, applyToParts=true saves it on every part too, parts waiting in the queue included (where they wait); a part being dubbed is skipped, with the reason.',
+        'Set the synopsis, cast, glossary, forms-of-address plan, banned words and/or source corrections. Given fields replace the old ones; omitted fields are kept. Map each detected speaker to its character with cast[].speakerId ("SPEAKER_03"): the speaker ids decide the forms of address in the translation. corrections fix what speech-to-text mishears before translating ({heard:"枪人", is:"羌人"}). bannedWords are words the dub must never use in this story (a period drama: "tôi", "bạn", "anh", "em"): the prompts are told, and a line using one outside allowedPhrases, the cast\'s names and the glossary is flagged NEEDS FIX (register) and repaired before voicing, except in the lines of a cast member marked register "modern". Does not re-translate by itself: redo from the translation step (start_dubbing fromStep="translation"), or from "refine" to only check and repair the lines already translated against new bannedWords. On a series, applyToParts=true saves it on every part too, parts waiting in the queue included (where they wait); a part being dubbed is skipped, with the reason.',
       inputSchema: z.object({
         projectId: z.string(),
         synopsis: z.string().optional(),
@@ -2815,6 +2815,10 @@ export function createVideoDubberServer(opts: VideoDubberServerOptions): McpServ
                 .string()
                 .optional()
                 .describe('The detected speaker this character is, e.g. "SPEAKER_03". A character speaker detection split into several ids takes one entry per id, with the same name: cast_voices gives it one voice.'),
+              register: z
+                .enum(['modern', 'period'])
+                .optional()
+                .describe('"modern": this character speaks today\'s language among period people (a time traveller), so bannedWords never apply to their lines: not told to the translation, not flagged, not repaired. Marking one entry of a character marks every speaker id with its name. Absent or "period": bannedWords apply.'),
             }),
           )
           .optional(),

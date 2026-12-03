@@ -235,6 +235,18 @@
   }
 }
 
+.ctx-row.cast-row {
+  grid-template-columns: 1fr 1fr auto auto;
+
+  .modern {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+}
+
 .ctx-actions {
   display: flex;
   flex-wrap: wrap;

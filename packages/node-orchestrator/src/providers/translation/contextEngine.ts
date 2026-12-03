@@ -414,13 +414,13 @@ export interface RewriteLanguages {
  * Otherwise the current text stays and time-stretch absorbs the overflow.
  */
 export function judgeShortening(
-  item: Pick<RewriteItem, 'sourceText' | 'currentText' | 'target' | 'previous' | 'next' | 'minUnits'>,
+  item: Pick<RewriteItem, 'sourceText' | 'currentText' | 'target' | 'previous' | 'next' | 'minUnits' | 'speakerId'>,
   proposed: string | undefined,
   languages: RewriteLanguages,
 ): RewriteVerdict {
   const text = (proposed ?? '').trim();
   const units = countSpeechUnits(text, languages.targetLanguage);
-  const flags = checkDubLine(text, { sourceText: item.sourceText, ...languages });
+  const flags = checkDubLine(text, { sourceText: item.sourceText, ...languages, ...(item.speakerId ? { speakerId: item.speakerId } : {}) });
   if (!text) return { accepted: false, reason: 'no proposal', flags, units };
   if (looksUntranslated({ sourceText: item.sourceText }, text)) {
     return { accepted: false, reason: 'echoes the source', flags, units };
@@ -431,7 +431,7 @@ export function judgeShortening(
   // Only what the shortening BREAKS counts against it: a line already flagged
   // (a name the checks cannot place) must still be shortenable, or it keeps
   // its heavy time-stretch forever.
-  const current = checkDubLine(item.currentText, { sourceText: item.sourceText, ...languages });
+  const current = checkDubLine(item.currentText, { sourceText: item.sourceText, ...languages, ...(item.speakerId ? { speakerId: item.speakerId } : {}) });
   const broken = flags.filter((f) => !current.includes(f));
   if (broken.length > 0) {
     return {
@@ -463,16 +463,16 @@ export function judgeShortening(
  * the source echoed back. A repair that fixes nothing changes nothing.
  */
 export function judgeRepair(
-  item: Pick<RewriteItem, 'sourceText' | 'currentText' | 'previous' | 'next'>,
+  item: Pick<RewriteItem, 'sourceText' | 'currentText' | 'previous' | 'next' | 'speakerId'>,
   proposed: string | undefined,
   languages: RewriteLanguages,
 ): RewriteVerdict {
   const text = (proposed ?? '').trim();
   const units = countSpeechUnits(text, languages.targetLanguage);
-  const flags = checkDubLine(text, { sourceText: item.sourceText, ...languages });
+  const flags = checkDubLine(text, { sourceText: item.sourceText, ...languages, ...(item.speakerId ? { speakerId: item.speakerId } : {}) });
   if (!text) return { accepted: false, reason: 'no proposal', flags, units };
   if (copiesNeighbour(item, text)) return { accepted: false, reason: 'copies a neighbouring line', flags, units };
-  const current = checkDubLine(item.currentText, { sourceText: item.sourceText, ...languages });
+  const current = checkDubLine(item.currentText, { sourceText: item.sourceText, ...languages, ...(item.speakerId ? { speakerId: item.speakerId } : {}) });
   if (qualityScore(flags) >= qualityScore(current)) {
     return {
       accepted: false,

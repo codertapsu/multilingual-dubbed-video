@@ -232,8 +232,13 @@ lost 64 minutes of dialogue in 36 such stretches before this.
 `dubPasses.retryFailingLines`): told the words at fault and the sheet's names, never touching a
 locked line or a song. The sheet's `bannedWords` are a check too (`register`, shared
 `pipeline/register.ts`: whole words, excused inside `allowedPhrases`, cast names and glossary
-renderings): every check of a pass must see them, so a pass derives them from its sheet
-(`passLanguages`), or a repair judged without them keeps the banned word. What still fails is a `lines-flagged` warning; `holdFlaggedLines` stops the
+renderings, and a part of those names written as they write it: "Ngưu Thánh Anh" by "Thánh Anh
+Đại Vương"): every check of a pass must see them, so a pass derives them from its sheet
+(`passLanguages`), or a repair judged without them keeps the banned word. They never apply to a
+line of a cast member marked `register: 'modern'` (a time traveller among Song-era people, B9):
+every check takes the line's `speakerId` (`lineCtx`). A repair is told the line's own banned words
+with their period forms and the period reading of the source's 贫僧, 舅舅 or 他 (`registerHints`),
+and a line still using one gets a last try told to change only those words. What still fails is a `lines-flagged` warning; `holdFlaggedLines` stops the
 run there (`PipelineState.heldLines`), and continuing voices the lines as they are. A flagged line
 stays visible until it is rewritten or locked ("Keep as is"; a locked line is the user's): shared
 `pipeline/lineIssues.ts` is the one rule (`isFlaggedLine`), read from the files through an mtime

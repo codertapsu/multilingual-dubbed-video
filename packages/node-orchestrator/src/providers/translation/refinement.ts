@@ -503,7 +503,7 @@ export async function reviewTranslations(
         } else if (/^zh/i.test(source) && /^vi/i.test(target) && swapsThirdPersonForYou(seg.sourceText, current, reviewed)) {
           rejected.push({ id: seg.id, proposed: reviewed, reason: 'turns a third-person reference (他/她) into "you"' });
         } else {
-          const ctx = { sourceText: seg.sourceText, ...checks };
+          const ctx = { sourceText: seg.sourceText, ...checks, ...(seg.speakerId ? { speakerId: seg.speakerId } : {}) };
           const newFlags = checkDubLine(reviewed, ctx);
           const oldFlags = checkDubLine(current, ctx);
           const budget = segmentFitBudget(seg, target, input.perSecond);
@@ -558,7 +558,7 @@ export async function reviewTranslations(
     const segById = new Map(timed.map((s) => [s.id, s]));
     const draftUnusable = (id: string): boolean => {
       const s = segById.get(id)!;
-      const flags = checkDubLine(input.draftById.get(id) ?? s.sourceText, { sourceText: s.sourceText, ...checks });
+      const flags = checkDubLine(input.draftById.get(id) ?? s.sourceText, { sourceText: s.sourceText, ...checks, ...(s.speakerId ? { speakerId: s.speakerId } : {}) });
       return flags.includes('untranslated') || flags.includes('wrong-script');
     };
     // Moves are judged per adjacent PAIR; walk the runs of flagged ids.

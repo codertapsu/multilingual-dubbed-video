@@ -702,7 +702,11 @@ export function buildContextHeader(args: {
     // the forms of address follow from it (field report B7).
     parts.push(
       `Cast: ${a.cast
-        .map((c) => `${c.name}${c.role ? ` (${c.role})` : ''}${c.speakerId ? ` = ${c.speakerId}` : ''}`)
+        .map(
+          (c) =>
+            `${c.name}${c.role ? ` (${c.role})` : ''}${c.speakerId ? ` = ${c.speakerId}` : ''}` +
+            (c.register === 'modern' ? ' [speaks modern Vietnamese]' : ''),
+        )
         .join('; ')}`,
     );
   }
@@ -716,7 +720,13 @@ export function buildContextHeader(args: {
   // drama still said "tôi" or "bạn" (Tây Du Ký, finding #14).
   if (a?.bannedWords && a.bannedWords.length > 0) {
     const allowed = a.allowedPhrases?.length ? ` (these phrases are fine: ${a.allowedPhrases.map((p) => `"${p}"`).join(', ')})` : '';
-    parts.push(`Never use these words in the translation, the story's register rules them out: ${a.bannedWords.map((w) => `"${w}"`).join(', ')}${allowed}`);
+    // Except for the cast who speak today's language among period people: the
+    // time travellers of Xuyên Không Về Đại Tống (finding B9).
+    const modern = [...new Set((a.cast ?? []).filter((c) => c.register === 'modern').map((c) => c.name))];
+    const except = modern.length > 0 ? `, except in the lines of ${modern.join(', ')}, who speak modern Vietnamese` : '';
+    parts.push(
+      `Never use these words in the translation, the story's register rules them out${except}: ${a.bannedWords.map((w) => `"${w}"`).join(', ')}${allowed}`,
+    );
   }
   if (args.previousPairs && args.previousPairs.length > 0) {
     parts.push(
